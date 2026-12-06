@@ -73,3 +73,8 @@ Still open:
 - [ ] iOS: add the "Time Sensitive Notifications" capability (entitlement `com.apple.developer.usernotifications.time-sensitive`) once on a paid Apple Developer account, so Attention reminders break through Focus. Until then iOS delivers them as normal notifications (chime still plays).
 - [ ] Google Play Console: declare foreground service types `location` (geofence handling) and `mediaPlayback` (spoken date/time reminders) under App content > Foreground service permissions, with a short video of a spoken reminder.
 - [ ] Spoken date/time reminders: test on Android (app closed, screen off) and on iPhone/iPad (recorded notification sound).
+
+## Secrets backup
+- [ ] Keep the encrypted disk image "MapMinder Secrets" (Disk Utility, AES-256, read/write) in cloud storage; password in a password manager.
+- [ ] When the Android upload keystore (.jks) is created for the Play Store release: add the .jks and a note with store password, key alias and key password to the disk image. Keystore passwords live in android/key.properties (git-ignored).
+- [ ] Enroll in Play App Signing (default for new apps). A lost upload key can then be reset via Play Console > Setup > App signing.
