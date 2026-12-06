@@ -1,0 +1,75 @@
+# Map Minder: release checklist
+
+Review this whenever a store or release build is requested.
+
+## Google Cloud API keys (project "MapMinder")
+Current state (test builds, signed with the Android debug key):
+- Android key: restricted to package `com.mapminder.app` + debug SHA-1
+  `60:46:D5:09:99:4D:E4:31:52:7D:08:66:04:07:78:61:0A:02:BF:A2`
+- iOS key: restricted to bundle id `com.mapminder.app`
+- Both keys: API restrictions = Maps SDK for Android, Maps SDK for iOS, Places API (New)
+
+Before publishing to Google Play:
+- [ ] Add a SECOND Android entry on the Android key with the SHA-1 from
+      Play Console -> App integrity -> App signing (Google re-signs the app).
+- [ ] Add a THIRD entry for the upload key (the keystore created to sign the
+      release) once it exists.
+- [ ] Keep the debug SHA-1 entry only while testing debug/sideloaded builds.
+- [ ] Test the store (internal testing track) build: map tiles and place
+      search must work. A wrong or missing SHA-1 shows a blank map and
+      "Search isn't available".
+
+## Signing and build
+- [ ] Create a release keystore; replace `signingConfig = debug` in
+      `android/app/build.gradle.kts`. Never commit the keystore or passwords.
+- [ ] Re-enable R8 (`isMinifyEnabled`, `isShrinkResources`) ONLY together with
+      keep rules for native_geofence and flutter_local_notifications, and test
+      geofence + scheduled notifications on a real device.
+- [ ] Remove the Places SDK pin in `android/build.gradle.kts` if the search
+      plugin has been updated for Places SDK 5.x (or 0.3.0 plugin works).
+
+## Play Store / App Store
+- [ ] Background location declaration + prominent in-app disclosure (Play).
+- [ ] Data Safety form and App Store privacy details (location, account data).
+- [ ] Privacy policy URL; account deletion flow in the app.
+- [ ] Exact alarm permission (`SCHEDULE_EXACT_ALARM`) justification (Play).
+- [ ] App icons/splash/screenshots; versionCode bump.
+
+## iOS
+Done (verified on the iOS 27.2 simulator, Xcode 27.2, Flutter 3.44.9):
+- App builds and launches; Firebase config is packaged; UIScene lifecycle
+  adopted (iOS 27 requires it); deployment target is iOS 15.
+
+Still open:
+- [ ] Switch the team to Flutter 3.44.9 everywhere (Android build also verified
+      with it; Gradle 8.12 / AGP 8.9.1 only produce "upgrade soon" warnings).
+- [ ] Upgrade plugins for UIScene + newer APIs: native_geofence (1.5.x),
+      flutter_local_notifications (23.x), firebase_auth / google_sign_in
+      (log warns "deprecated application lifecycle events"). Re-test Android.
+- [ ] iOS place search: the current plugin uses the legacy Places iOS SDK
+      (likely unusable on a 2025 Google project). Needs the new Places SDK
+      for iOS; test on a real iPhone before shipping.
+- [ ] iOS notification chime: add a sound file to the Xcode project (Android
+      already has `reminder_chime.wav`); Alarm style is Android-only for now.
+- [ ] iOS geofencing with >20 places only refreshes when the app opens until
+      native_geofence is upgraded (callbacks can re-register geofences).
+- [ ] Real iPhone test of "Always" location, geofence events, notifications,
+      Google Sign-In (needs Apple ID signing; paid Apple Developer Program
+      needed for TestFlight / App Store).
+- [ ] Location permission is requested at first launch, before sign-in. Move it
+      to a contextual explanation (both platforms).
+- [ ] Add a new Apple "Privacy Manifest" review before App Store submission.
+
+## Firebase
+- [ ] Publish `firestore.rules` changes whenever they change; add Storage rules
+      before photos ship.
+- [ ] Enforce App Check only after a Play Integrity / App Attest setup is tested.
+
+## Spoken reminders (added Dec 2026)
+- [ ] Android: drive with Android Auto connected; confirm a location reminder is spoken through the car speakers and the activity log shows "Spoke ... aloud".
+- [ ] iOS (real iPhone only): confirm speech with CarPlay / Bluetooth while the app is in the background.
+- [ ] App Store review: Info.plist has `UIBackgroundModes = audio`, used only for spoken reminder prompts. Explain this in the review notes.
+- [ ] Local plugin `packages/spoken_alert` has CocoaPods support only; add a `Package.swift` before Flutter drops CocoaPods.
+- [ ] iOS: add the "Time Sensitive Notifications" capability (entitlement `com.apple.developer.usernotifications.time-sensitive`) once on a paid Apple Developer account, so Attention reminders break through Focus. Until then iOS delivers them as normal notifications (chime still plays).
+- [ ] Google Play Console: declare foreground service types `location` (geofence handling) and `mediaPlayback` (spoken date/time reminders) under App content > Foreground service permissions, with a short video of a spoken reminder.
+- [ ] Spoken date/time reminders: test on Android (app closed, screen off) and on iPhone/iPad (recorded notification sound).

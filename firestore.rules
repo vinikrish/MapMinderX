@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// Map Minder Firestore security rules.
+//
+// Every document stores its owner in `ownerId`. A signed-in user can only
+// read, create, change or delete documents whose ownerId is their own uid.
+// Queries must filter on ownerId (the app always does); Firestore verifies the
+// filter against these rules, so no user can list another user's data.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Existing document belongs to the caller.
+    function isOwner() {
+      return signedIn() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // New document is created for the caller.
+    function createsOwn() {
+      return signedIn() && request.resource.data.ownerId == request.auth.uid;
+    }
+
+    // Saved places.
+    match /entries/{entryId} {
+      allow read: if isOwner();
+      allow create: if createsOwn();
+      // The owner can never be changed.
+      allow update: if isOwner()
+        && request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if isOwner();
+    }
+
+    // Location and time reminders (document id is "<entryId>_<type>").
+    match /reminders/{reminderId} {
+      allow read: if isOwner();
+      allow create: if createsOwn();
+      allow update: if isOwner()
+        && request.resource.data.ownerId == resource.data.ownerId;
+      // `resource == null` lets the app delete "both reminders of a place"
+      // in one batch even when one of them was never created.
+      allow delete: if signedIn()
+        && (resource == null || resource.data.ownerId == request.auth.uid);
+    }
+
+    // Per-user profile data.
+    match /users/{userId} {
+      allow read, write: if signedIn() && request.auth.uid == userId;
+    }
+  }
+}
