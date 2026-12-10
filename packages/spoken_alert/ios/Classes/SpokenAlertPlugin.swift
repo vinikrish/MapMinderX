@@ -33,6 +33,9 @@ public class SpokenAlertPlugin: NSObject, FlutterPlugin, AVSpeechSynthesizerDele
     case "prepareSpeechSound":
       let text = (call.arguments as? [String: Any])?["text"] as? String ?? ""
       SpeechSoundRecorder.shared.prepare(text) { name in result(name) }
+    case "existingSpeechSound":
+      let text = (call.arguments as? [String: Any])?["text"] as? String ?? ""
+      result(SpeechSoundRecorder.shared.existing(text))
     case "deleteSpeechSounds":
       let keep = (call.arguments as? [String: Any])?["keep"] as? [String] ?? []
       SpeechSoundRecorder.shared.deleteAll(except: Set(keep))
@@ -197,6 +200,15 @@ final class SpeechSoundRecorder {
       // Safety net in case the final empty buffer never arrives.
       DispatchQueue.main.asyncAfter(deadline: .now() + 20) { finish(true) }
     }
+  }
+
+  /// Name of an already recorded sound for [text], or nil.
+  func existing(_ text: String) -> String? {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, let dir = soundsDir else { return nil }
+    let name = Self.fileName(for: trimmed)
+    return FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path)
+      ? name : nil
   }
 
   func deleteAll(except keep: Set<String>) {

@@ -36,14 +36,21 @@ List<ScheduledSpeech> buildScheduledSpeech({
   return result;
 }
 
-/// Sets up spoken date/time reminders on this platform. Returns, for iOS, the
-/// recorded sound to use per reminder id (empty on Android or when off).
+/// Sets up spoken reminders on this platform. Returns, for iOS, the
+/// recorded sound to use per date/time reminder id (empty on Android or when
+/// off).
+///
+/// iOS also records [iosLocationTexts] (the sentences for place reminders):
+/// iOS does not let an app woken in the background by a location event start
+/// audio ("Cannot start playing"), so a place reminder plays its recording as
+/// the notification sound instead. Recordings no longer needed are deleted.
 Future<Map<String, String>> applyTimeReminderSpeech({
   required List<PlannedNotification> planned,
   required bool enabled,
   required SpeakMode mode,
   required SpokenContent content,
   required DateTime now,
+  List<String> iosLocationTexts = const [],
   SpokenAlert plugin = const SpokenAlert(),
 }) async {
   final on = enabled && mode != SpeakMode.off;
@@ -55,18 +62,26 @@ Future<Map<String, String>> applyTimeReminderSpeech({
     return const {};
   }
   if (defaultTargetPlatform == TargetPlatform.iOS) {
-    if (!on) {
+    if (mode == SpeakMode.off) {
       await plugin.deleteSpeechSounds();
       return const {};
     }
-    final sounds = <String, String>{};
-    for (final p in planned) {
-      if (sounds.containsKey(p.reminderId)) continue;
-      final name = await plugin.prepareSpeechSound(spokenTimeReminderText(
-          title: p.title, body: p.body, content: content));
-      if (name != null) sounds[p.reminderId] = name;
+    final keep = <String>{};
+    for (final text in iosLocationTexts.toSet()) {
+      final name = await plugin.prepareSpeechSound(text);
+      if (name != null) keep.add(name);
     }
-    await plugin.deleteSpeechSounds(keep: sounds.values.toSet().toList());
+    final sounds = <String, String>{};
+    if (on) {
+      for (final p in planned) {
+        if (sounds.containsKey(p.reminderId)) continue;
+        final name = await plugin.prepareSpeechSound(spokenTimeReminderText(
+            title: p.title, body: p.body, content: content));
+        if (name != null) sounds[p.reminderId] = name;
+      }
+    }
+    keep.addAll(sounds.values);
+    await plugin.deleteSpeechSounds(keep: keep.toList());
     return sounds;
   }
   return const {};

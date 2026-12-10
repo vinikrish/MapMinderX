@@ -53,6 +53,7 @@ Future Android upload keystore (.jks) + passwords go into that image too (Play A
   - Android 17 "background audio hardening" refuses focus to background apps without a foreground service → geofence callback calls `NativeGeofenceBackgroundManager.promoteToForeground()` FIRST (geofence events may start an FGS), demotes at the end. Verified on the Pixel: focus granted, speech on Bluetooth.
   - Android Auto mutes normal notification sounds; speech is the in-car solution. CarPlay notifications need Apple entitlements (not pursued); speech via audio route works.
   - Date/time speech, Android: exact alarms (`SpeechSchedule`, `SpeechAlarmReceiver`, `SpeakService` mediaPlayback FGS, `SpeechBootReceiver`), next 50 only, 3 s after the notification, native repeats rolled forward.
+  - Place speech, iOS: an app woken in the background by a location event may NOT start audio (audiomxd: "does not have assertions to start mixable playback … Cannot start playing", even with UIBackgroundModes audio). So each place's sentence is pre-recorded while the app is open (`applyTimeReminderSpeech(iosLocationTexts:)`), and the background handler uses it as the notification sound when the speak setting allows (route check works in background). Texts must match exactly: shared `locationNotificationTitle/Body` defaults.
   - Date/time speech, iOS: app can't run at a scheduled time → speech is pre-recorded into `Library/Sounds/mm_speech_<hash>.caf` and used as the notification sound (no car-audio check possible on iOS). `UIBackgroundModes = audio` in Info.plist.
 - Place search: Android = `flutter_google_places_sdk` (Places SDK pinned 4.4.1 via resolutionStrategy); iOS = `RestPlacesSearchService` (pure Dart REST, sends `X-Ios-Bundle-Identifier`). Key restrictions verified with curl.
 - iOS project: deployment target 15, UIScene lifecycle (`SceneDelegate`), plugin registrant callback for the headless geofence engine in AppDelegate.
@@ -66,7 +67,8 @@ Future Android upload keystore (.jks) + passwords go into that image too (Play A
 
 ## Status (Dec 6, 2026)
 - Android: drive/walk tests pass — all saved places fire; spoken reminders work in background over Bluetooth. Not yet re-verified: spoken reminders through Android Auto in the car after the FGS fix; date/time speech on device.
-- iOS: builds; installed on the iPad (release, free signing). Pending first on-device tests: sign-in, location Always, chime, test spoken reminder, scheduled spoken date/time reminder.
+- iOS (iPad, Dec 6–8 trips): geofences fired and notifications were posted for every place, but Do Not Disturb held them all (donotdisturbd "Breakthrough is NOT allowed", suppression: delay). Time Sensitive needs a PAID Apple account (personal team rejected the entitlement). Speech failed with "Cannot start playing" → fixed via recorded notification sounds (Dec 9 build installed; 16 recordings verified). Next: re-test on a trip with DND off.
+- iPad diagnostics: copy the app DB with `xcrun devicectl device copy from --domain-type appDataContainer --domain-identifier com.mapminder.app --source Documents/mapminder.sqlite` (+ -wal); system log needs the user to run `sudo log collect --device-udid <UDID> --last 4d --output /tmp/ipadlog.logarchive`, then `log show --info --predicate ...` (unfiltered windows return nothing; always use a predicate).
 - Code pushed (main). Secrets backed up (encrypted).
 
 ## Next steps / backlog

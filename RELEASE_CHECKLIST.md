@@ -78,3 +78,5 @@ Still open:
 - [ ] Keep the encrypted disk image "MapMinder Secrets" (Disk Utility, AES-256, read/write) in cloud storage; password in a password manager.
 - [ ] When the Android upload keystore (.jks) is created for the Play Store release: add the .jks and a note with store password, key alias and key password to the disk image. Keystore passwords live in android/key.properties (git-ignored).
 - [ ] Enroll in Play App Signing (default for new apps). A lost upload key can then be reset via Play Console > Setup > App signing.
+- [ ] iOS spoken place reminders use a pre-recorded notification sound (iOS forbids starting audio after a background location wake: audiomxd "Cannot start playing"). Verify on a real device: open the app once after adding/editing places so recordings exist (Library/Sounds/mm_speech_*.caf).
+- [ ] iOS Focus / Do Not Disturb hides reminders unless Time Sensitive is allowed. Time Sensitive needs a PAID Apple Developer account (personal teams are rejected). Then add `com.apple.developer.usernotifications.time-sensitive` in Runner.entitlements.

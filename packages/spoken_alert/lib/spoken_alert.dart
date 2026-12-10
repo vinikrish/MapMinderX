@@ -71,6 +71,11 @@ class SpokenAlert {
   Future<String?> prepareSpeechSound(String text) =>
       _channel.invokeMethod<String>('prepareSpeechSound', {'text': text});
 
+  /// iOS: name of an already recorded sound for [text], or null. Safe to
+  /// call from a background isolate (does not record or play anything).
+  Future<String?> existingSpeechSound(String text) =>
+      _channel.invokeMethod<String>('existingSpeechSound', {'text': text});
+
   /// iOS: deletes recorded speech files except [keep].
   Future<void> deleteSpeechSounds({List<String> keep = const []}) =>
       _channel.invokeMethod<void>('deleteSpeechSounds', {'keep': keep});

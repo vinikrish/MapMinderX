@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:native_geofence/native_geofence.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:spoken_alert/spoken_alert.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/notifications/alert_style.dart';
@@ -75,6 +76,20 @@ Future<void> mapMinderGeofenceCallback(GeofenceCallbackParams params) async {
         required String title,
         required String body,
       }) async {
+        if (defaultTargetPlatform == TargetPlatform.iOS) {
+          await _showIosLocationReminder(
+            db: db,
+            notifications: notifications,
+            reminderId: reminderId,
+            entryId: entryId,
+            title: title,
+            body: body,
+            style: style,
+            mode: speakMode,
+            content: spokenContent,
+          );
+          return;
+        }
         await notifications.showLocationReminder(
           reminderId: reminderId,
           entryId: entryId,
@@ -133,6 +148,60 @@ Future<void> mapMinderGeofenceCallback(GeofenceCallbackParams params) async {
     }
     await db.close();
   }
+}
+
+/// iOS: an app woken in the background by a location event may not start
+/// audio (audiomxd: "Cannot start playing"), so the spoken reminder is the
+/// notification's sound, recorded beforehand while the app was open. iOS
+/// plays notification sounds itself (speaker, Bluetooth). Checking the audio
+/// route is allowed in the background.
+Future<void> _showIosLocationReminder({
+  required AppDatabase db,
+  required NotificationService notifications,
+  required String reminderId,
+  required String entryId,
+  required String title,
+  required String body,
+  required AlertStyle style,
+  required SpeakMode mode,
+  required SpokenContent content,
+}) async {
+  String? sound;
+  var reason = '';
+  if (mode != SpeakMode.off) {
+    try {
+      const plugin = SpokenAlert();
+      final speak = mode == SpeakMode.always ||
+          await plugin.isCarOrBluetoothAudioConnected();
+      if (speak) {
+        sound = await plugin.existingSpeechSound(
+            spokenReminderText(title: title, body: body, content: content));
+        if (sound == null) {
+          reason = 'the recording is missing (open the app once to prepare it)';
+        }
+      }
+    } catch (e) {
+      reason = '$e';
+    }
+  }
+  await notifications.showLocationReminder(
+    reminderId: reminderId,
+    entryId: entryId,
+    title: title,
+    body: body,
+    style: style,
+    iosSound: sound,
+  );
+  try {
+    if (sound != null) {
+      await db.logEvent('location_spoken',
+          'Spoke "$title" aloud (as the notification sound).',
+          reminderId: reminderId);
+    } else if (reason.isNotEmpty) {
+      await db.logEvent('error', 'Could not speak "$title": $reason',
+          reminderId: reminderId);
+    }
+  } catch (_) {}
 }
 
 /// A fresh position for checking geofence events, or null if none is

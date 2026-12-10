@@ -274,6 +274,7 @@ class NotificationService {
     required String title,
     required String body,
     AlertStyle style = AlertStyle.attention,
+    String? iosSound,
   }) async {
     final id = locationNotificationId(reminderId);
     final payload = '$kPayloadLocationPrefix$entryId';
@@ -281,7 +282,8 @@ class NotificationService {
       id: id,
       title: title,
       body: body,
-      notificationDetails: _details(AlertKind.location, style, body),
+      notificationDetails:
+          _withIosSound(_details(AlertKind.location, style, body), iosSound),
       payload: payload,
     );
   }

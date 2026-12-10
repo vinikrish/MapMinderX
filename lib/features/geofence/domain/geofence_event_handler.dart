@@ -1,6 +1,17 @@
 import '../../../core/database/app_database.dart';
 import 'presence.dart';
 
+/// Texts used when a place has no title / note. The iOS speech recordings
+/// are looked up by the exact sentence, so the app (which records them) and
+/// this handler (which plays them) must use the same defaults.
+const String kDefaultLocationTitle = 'Saved place nearby';
+const String kDefaultLocationBody = "You're near this saved place.";
+
+String locationNotificationTitle(String title) =>
+    title.isEmpty ? kDefaultLocationTitle : title;
+String locationNotificationBody(String body) =>
+    body.isEmpty ? kDefaultLocationBody : body;
+
 /// What happened with one geofence-enter event.
 enum GeofenceOutcome {
   /// A notification was shown.
@@ -107,8 +118,8 @@ class GeofenceEventHandler {
       await showNotification(
         reminderId: reminderId,
         entryId: row.entryId,
-        title: row.title.isEmpty ? 'Saved place nearby' : row.title,
-        body: row.body.isEmpty ? "You're near this saved place." : row.body,
+        title: locationNotificationTitle(row.title),
+        body: locationNotificationBody(row.body),
       );
     } catch (e) {
       await _db.logEvent(

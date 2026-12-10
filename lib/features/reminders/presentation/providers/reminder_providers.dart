@@ -9,12 +9,14 @@ import 'package:geolocator/geolocator.dart';
 import '../../../../app/providers.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/notifications/notification_service.dart';
+import '../../../../core/notifications/spoken_reminders.dart';
 import '../../../../core/permissions/permission_service.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../entries/presentation/providers/entry_providers.dart';
 import '../../../geofence/background/geofence_callback.dart';
 import '../../../geofence/data/geofence_sync_service.dart';
 import '../../../geofence/data/native_geofence_service.dart';
+import '../../../geofence/domain/geofence_event_handler.dart';
 import '../../../geofence/domain/presence.dart';
 import '../../../settings/presentation/providers/settings_providers.dart';
 import '../../data/reminder_repository.dart';
@@ -273,12 +275,26 @@ class ReminderSyncController extends Notifier<ReminderSyncState> {
       // Spoken date/time reminders (a failure must not block notifications).
       var iosSounds = const <String, String>{};
       try {
+        final locationTexts = <String>[];
+        for (final r in reminders) {
+          if (!r.isLocation || !r.enabled) continue;
+          final entry = entryById[r.entryId];
+          if (entry == null) continue;
+          // Must match the text built by the background handler exactly
+          // (GeofenceEventHandler substitutes the same defaults).
+          locationTexts.add(spokenReminderText(
+            title: locationNotificationTitle(entry.title),
+            body: locationNotificationBody(locationReminderBody(entry.notes)),
+            content: settings.spokenContent,
+          ));
+        }
         iosSounds = await applyTimeReminderSpeech(
           planned: planned,
           enabled: settings.speakTimeReminders,
           mode: settings.speakMode,
           content: settings.spokenContent,
           now: now,
+          iosLocationTexts: locationTexts,
         );
       } catch (e) {
         await _safeLog(db, 'error', 'Spoken date/time reminders: $e');
