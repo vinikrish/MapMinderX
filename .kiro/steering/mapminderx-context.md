@@ -17,6 +17,7 @@ Repo: https://github.com/vinikrish/MapMinderX (PUBLIC — never commit secrets).
 - Free tier only. No paid licenses (rejected Transistor flutter_background_geolocation).
 - Minimise wasted effort/credits; confirm scope before big changes.
 - Remind the user of `RELEASE_CHECKLIST.md` when handing over a release build.
+- Do NOT push to GitHub until the user has tested a fix and confirmed it works. Commit locally only; push when the user says so.
 
 ## Toolchain
 - Flutter **3.44.9** at `~/dev/flutter-3.44.9/flutter/bin/flutter` (global 3.35.7 can't build for Xcode 27 / iOS 27; the lock file needs 3.44.x). Flutter 3.50.x needs Gradle ≥ 9.3.1 — not adopted.

@@ -77,7 +77,7 @@ public class SpokenAlertPlugin: NSObject, FlutterPlugin, AVSpeechSynthesizerDele
     }
     timeoutWork = work
     DispatchQueue.main.asyncAfter(deadline: .now() + 30, execute: work)
-    let utterance = AVSpeechUtterance(string: text)
+    let utterance = SpeechVoice.utterance(text)
     pendingUtterance = utterance
     synthesizer.speak(utterance)
   }
@@ -123,9 +123,12 @@ final class SpeechSoundRecorder {
   }
 
   /// Stable name for [text] (FNV-1a; Swift's hashValue changes per launch).
+  /// Includes the voice, so recordings are redone when a better voice is
+  /// installed (old files are deleted by deleteAll(except:)).
   static func fileName(for text: String) -> String {
     var hash: UInt64 = 0xcbf29ce484222325
-    for byte in text.utf8 {
+    let key = text + "|" + (SpeechVoice.best()?.identifier ?? "default")
+    for byte in key.utf8 {
       hash ^= UInt64(byte)
       hash = hash &* 0x100000001b3
     }
@@ -171,7 +174,7 @@ final class SpeechSoundRecorder {
         }
       }
 
-      synth.write(AVSpeechUtterance(string: trimmed)) { buffer in
+      synth.write(SpeechVoice.utterance(trimmed)) { buffer in
         guard let pcm = buffer as? AVAudioPCMBuffer else { return }
         if pcm.frameLength == 0 { finish(true); return }
         do {
@@ -218,5 +221,49 @@ final class SpeechSoundRecorder {
     for f in files where f.hasPrefix(Self.prefix) && !keep.contains(f) {
       try? FileManager.default.removeItem(at: dir.appendingPathComponent(f))
     }
+  }
+}
+
+/// Picks the most natural voice installed for the device language.
+///
+/// AVSpeechUtterance without a voice uses the basic "compact" voice, which
+/// sounds robotic. iOS also ships or downloads "Enhanced" and "Premium"
+/// voices (Settings > Accessibility > Spoken Content > Voices); prefer those.
+enum SpeechVoice {
+  private static var cached: AVSpeechSynthesisVoice??
+
+  static func best() -> AVSpeechSynthesisVoice? {
+    if let c = cached { return c }
+    let lang = AVSpeechSynthesisVoice.currentLanguageCode()
+    let all = AVSpeechSynthesisVoice.speechVoices()
+    var candidates = all.filter { $0.language == lang }
+    if candidates.isEmpty {
+      let prefix = String(lang.prefix(2))
+      candidates = all.filter { $0.language.hasPrefix(prefix) }
+    }
+    if #available(iOS 17.0, *) {
+      candidates = candidates.filter {
+        !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice)
+      }
+    }
+    let systemDefault = AVSpeechSynthesisVoice(language: lang)
+    // quality raw values: default = 1, enhanced = 2, premium = 3.
+    let pick = candidates.max { a, b in
+      let ra = a.quality.rawValue, rb = b.quality.rawValue
+      if ra != rb { return ra < rb }
+      // Same quality: prefer the system's default voice for the language.
+      return (a.identifier == systemDefault?.identifier ? 1 : 0)
+        < (b.identifier == systemDefault?.identifier ? 1 : 0)
+    } ?? systemDefault
+    cached = .some(pick)
+    return pick
+  }
+
+  static func utterance(_ text: String) -> AVSpeechUtterance {
+    let u = AVSpeechUtterance(string: text)
+    u.voice = best()
+    u.rate = AVSpeechUtteranceDefaultSpeechRate
+    u.preUtteranceDelay = 0.15
+    return u
   }
 }

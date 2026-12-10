@@ -7,6 +7,7 @@ import '../../../../core/widgets/app_logo_title.dart';
 
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../reminders/domain/reminder.dart';
+import '../../../reminders/domain/reminder_texts.dart';
 import '../../../reminders/presentation/providers/reminder_providers.dart';
 import '../../../reminders/presentation/widgets/reminder_draft.dart';
 import '../../../reminders/presentation/widgets/reminder_section.dart';
@@ -278,17 +279,32 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
             const SizedBox(height: 16),
 
             // ── Notes ──────────────────────────────────────────────────────
-            TextFormField(
-              controller: _notesController,
-              maxLines: 5,
-              minLines: 2,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Notes',
-                hintText: 'Optional notes about this place',
-                alignLabelWithHint: true,
-                border: OutlineInputBorder(),
-              ),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _notesController,
+              builder: (context, value, _) {
+                final used = reminderNotesLength(value.text);
+                final over = used > kReminderNotesMaxChars;
+                return TextFormField(
+                  controller: _notesController,
+                  maxLines: 5,
+                  minLines: 2,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: InputDecoration(
+                    labelText: 'Notes',
+                    hintText: 'Optional notes about this place',
+                    alignLabelWithHint: true,
+                    border: const OutlineInputBorder(),
+                    helperText: over
+                        ? 'Shown in reminders: first $kReminderNotesMaxChars '
+                            'of $used characters (the rest is only in the app)'
+                        : 'Shown in reminders: $used/$kReminderNotesMaxChars',
+                    helperMaxLines: 2,
+                    helperStyle: over
+                        ? TextStyle(color: colorScheme.tertiary)
+                        : null,
+                  ),
+                );
+              },
             ),
             const SizedBox(height: 24),
 
