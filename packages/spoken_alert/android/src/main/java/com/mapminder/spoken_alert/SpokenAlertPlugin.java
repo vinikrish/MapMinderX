@@ -80,6 +80,9 @@ public class SpokenAlertPlugin implements FlutterPlugin, MethodChannel.MethodCal
                 result.success(null);
                 break;
             }
+            case "voiceInfo":
+                result.success(null);
+                break;
             case "existingSpeechSound":
             case "deleteSpeechSounds":
                 result.success(null);

@@ -12,7 +12,7 @@ Package / bundle id: `com.mapminder.app`. Firebase project: `mapminder-android`.
 Repo: https://github.com/vinikrish/MapMinderX (PUBLIC — never commit secrets).
 
 ## Working agreements with the user (important)
-- ALWAYS build every change for BOTH Android and iOS.
+- ALWAYS make every change for BOTH Android and iOS, build and install both. If something only applies to one platform, say so explicitly.
 - Evidence-based work, no guessing. Verify on device / logs before claiming a fix.
 - Free tier only. No paid licenses (rejected Transistor flutter_background_geolocation).
 - Minimise wasted effort/credits; confirm scope before big changes.

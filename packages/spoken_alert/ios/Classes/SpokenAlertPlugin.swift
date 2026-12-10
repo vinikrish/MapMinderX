@@ -33,6 +33,8 @@ public class SpokenAlertPlugin: NSObject, FlutterPlugin, AVSpeechSynthesizerDele
     case "prepareSpeechSound":
       let text = (call.arguments as? [String: Any])?["text"] as? String ?? ""
       SpeechSoundRecorder.shared.prepare(text) { name in result(name) }
+    case "voiceInfo":
+      result(SpeechVoice.describe())
     case "existingSpeechSound":
       let text = (call.arguments as? [String: Any])?["text"] as? String ?? ""
       result(SpeechSoundRecorder.shared.existing(text))
@@ -127,7 +129,7 @@ final class SpeechSoundRecorder {
   /// installed (old files are deleted by deleteAll(except:)).
   static func fileName(for text: String) -> String {
     var hash: UInt64 = 0xcbf29ce484222325
-    let key = text + "|" + (SpeechVoice.best()?.identifier ?? "default")
+    let key = text + "|" + (SpeechVoice.best()?.identifier ?? "default") + "|v2"
     for byte in key.utf8 {
       hash ^= UInt64(byte)
       hash = hash &* 0x100000001b3
@@ -229,38 +231,94 @@ final class SpeechSoundRecorder {
 /// AVSpeechUtterance without a voice uses the basic "compact" voice, which
 /// sounds robotic. iOS also ships or downloads "Enhanced" and "Premium"
 /// voices (Settings > Accessibility > Spoken Content > Voices); prefer those.
+/// A better voice of the same language but another region (e.g. an American
+/// voice on an English (India) device) beats a basic voice of the exact region.
 enum SpeechVoice {
   private static var cached: AVSpeechSynthesisVoice??
 
   static func best() -> AVSpeechSynthesisVoice? {
     if let c = cached { return c }
-    let lang = AVSpeechSynthesisVoice.currentLanguageCode()
-    let all = AVSpeechSynthesisVoice.speechVoices()
-    var candidates = all.filter { $0.language == lang }
-    if candidates.isEmpty {
-      let prefix = String(lang.prefix(2))
-      candidates = all.filter { $0.language.hasPrefix(prefix) }
-    }
-    if #available(iOS 17.0, *) {
-      candidates = candidates.filter {
-        !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice)
-      }
-    }
-    let systemDefault = AVSpeechSynthesisVoice(language: lang)
-    // quality raw values: default = 1, enhanced = 2, premium = 3.
-    let pick = candidates.max { a, b in
-      let ra = a.quality.rawValue, rb = b.quality.rawValue
-      if ra != rb { return ra < rb }
-      // Same quality: prefer the system's default voice for the language.
-      return (a.identifier == systemDefault?.identifier ? 1 : 0)
-        < (b.identifier == systemDefault?.identifier ? 1 : 0)
-    } ?? systemDefault
+    let pick = choose()
     cached = .some(pick)
     return pick
   }
 
+  private static func usable(_ voices: [AVSpeechSynthesisVoice]) -> [AVSpeechSynthesisVoice] {
+    if #available(iOS 17.0, *) {
+      return voices.filter {
+        !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice)
+      }
+    }
+    return voices
+  }
+
+  private static func choose() -> AVSpeechSynthesisVoice? {
+    let lang = AVSpeechSynthesisVoice.currentLanguageCode()
+    let prefix = String(lang.prefix(2))
+    let all = usable(AVSpeechSynthesisVoice.speechVoices())
+    let exact = all.filter { $0.language == lang }
+    let sameLanguage = all.filter { $0.language.hasPrefix(prefix) }
+    let systemDefault = AVSpeechSynthesisVoice(language: lang)
+
+    // quality raw values: default = 1, enhanced = 2, premium = 3.
+    func bestOf(_ list: [AVSpeechSynthesisVoice]) -> AVSpeechSynthesisVoice? {
+      list.max { a, b in
+        let ra = a.quality.rawValue, rb = b.quality.rawValue
+        if ra != rb { return ra < rb }
+        if (a.language == lang) != (b.language == lang) { return b.language == lang }
+        return (a.identifier == systemDefault?.identifier ? 1 : 0)
+          < (b.identifier == systemDefault?.identifier ? 1 : 0)
+      }
+    }
+    let exactBest = bestOf(exact)
+    let languageBest = bestOf(sameLanguage)
+    if let lb = languageBest, lb.quality.rawValue > (exactBest?.quality.rawValue ?? 0) {
+      return lb
+    }
+    return exactBest ?? systemDefault ?? languageBest
+  }
+
+  /// Diagnostics shown by the in-app speech test.
+  static func describe() -> String {
+    let lang = AVSpeechSynthesisVoice.currentLanguageCode()
+    let v = best()
+    func q(_ voice: AVSpeechSynthesisVoice) -> String {
+      switch voice.quality.rawValue { case 3: return "Premium"; case 2: return "Enhanced"; default: return "basic" }
+    }
+    let prefix = String(lang.prefix(2))
+    let better = usable(AVSpeechSynthesisVoice.speechVoices())
+      .filter { $0.language.hasPrefix(prefix) && $0.quality.rawValue > 1 }
+      .map { "\($0.name) (\(q($0)), \($0.language))" }
+    let using = v.map { "\($0.name) (\(q($0)), \($0.language))" } ?? "system default"
+    return "Device language \(lang). Voice: \(using). Better voices installed: "
+      + (better.isEmpty ? "none" : better.joined(separator: ", ")) + "."
+  }
+
+  /// Text with pronunciation hints. iOS reads "Minder" as "min-der"; the app
+  /// name rhymes with "finder".
+  static func spokenText(_ text: String) -> NSAttributedString {
+    let result = NSMutableAttributedString(string: text)
+    if #available(iOS 16.0, *) {
+      let ns = text as NSString
+      var range = ns.range(of: "Minder")
+      while range.location != NSNotFound {
+        result.addAttribute(
+          NSAttributedString.Key(AVSpeechSynthesisIPANotationAttribute),
+          value: "ˈmaɪndɚ", range: range)
+        let next = range.location + range.length
+        range = ns.range(of: "Minder", options: [], range: NSRange(location: next, length: ns.length - next))
+      }
+    }
+    return result
+  }
+
   static func utterance(_ text: String) -> AVSpeechUtterance {
-    let u = AVSpeechUtterance(string: text)
+    let u: AVSpeechUtterance
+    if #available(iOS 16.0, *) {
+      u = AVSpeechUtterance(attributedString: spokenText(text))
+    } else {
+      u = AVSpeechUtterance(string: text.replacingOccurrences(of: "Minder", with: "Mynder"))
+    }
     u.voice = best()
     u.rate = AVSpeechUtteranceDefaultSpeechRate
     u.preUtteranceDelay = 0.15

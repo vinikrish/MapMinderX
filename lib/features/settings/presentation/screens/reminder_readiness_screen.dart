@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:spoken_alert/spoken_alert.dart';
 
 import '../../../../core/notifications/notification_service.dart';
 import '../../../../core/notifications/spoken_reminders.dart';
@@ -229,9 +230,15 @@ class _ReminderReadinessScreenState
                     content: settings.spokenContent,
                     onError: (e) => error = e,
                   );
+                  String? voice;
+                  try {
+                    voice = await const SpokenAlert().voiceInfo();
+                  } catch (_) {}
                   if (!mounted) return;
                   if (outcome == SpeakOutcome.failed) {
                     _toast('Could not speak: $error');
+                  } else if (voice != null) {
+                    _toast(voice);
                   } else {
                     _toast(car
                         ? 'Car or Bluetooth audio is connected.'

@@ -76,6 +76,10 @@ class SpokenAlert {
   Future<String?> existingSpeechSound(String text) =>
       _channel.invokeMethod<String>('existingSpeechSound', {'text': text});
 
+  /// iOS: which voice is used and which better voices are installed (for
+  /// the in-app test). Null on Android.
+  Future<String?> voiceInfo() => _channel.invokeMethod<String>('voiceInfo');
+
   /// iOS: deletes recorded speech files except [keep].
   Future<void> deleteSpeechSounds({List<String> keep = const []}) =>
       _channel.invokeMethod<void>('deleteSpeechSounds', {'keep': keep});
