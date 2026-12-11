@@ -129,7 +129,7 @@ final class SpeechSoundRecorder {
   /// installed (old files are deleted by deleteAll(except:)).
   static func fileName(for text: String) -> String {
     var hash: UInt64 = 0xcbf29ce484222325
-    let key = text + "|" + (SpeechVoice.best()?.identifier ?? "default") + "|v2"
+    let key = text + "|" + (SpeechVoice.best()?.identifier ?? "default") + "|v4"
     for byte in key.utf8 {
       hash ^= UInt64(byte)
       hash = hash &* 0x100000001b3
@@ -294,30 +294,19 @@ enum SpeechVoice {
       + (better.isEmpty ? "none" : better.joined(separator: ", ")) + "."
   }
 
-  /// Text with pronunciation hints. iOS reads "Minder" as "min-der"; the app
-  /// name rhymes with "finder".
-  static func spokenText(_ text: String) -> NSAttributedString {
-    let result = NSMutableAttributedString(string: text)
-    if #available(iOS 16.0, *) {
-      let ns = text as NSString
-      var range = ns.range(of: "Minder")
-      while range.location != NSNotFound {
-        result.addAttribute(
-          NSAttributedString.Key(AVSpeechSynthesisIPANotationAttribute),
-          value: "ˈmaɪndɚ", range: range)
-        let next = range.location + range.length
-        range = ns.range(of: "Minder", options: [], range: NSRange(location: next, length: ns.length - next))
-      }
-    }
-    return result
+  /// iOS voices read "Minder" as "min-der"; "Mynder" makes them say
+  /// "MYNE-der" (chosen by ear on the iPad). Only the spoken words change.
+  static func pronounced(_ text: String) -> String {
+    text.replacingOccurrences(of: "Minder", with: "Mynder")
   }
 
   static func utterance(_ text: String) -> AVSpeechUtterance {
-    let u: AVSpeechUtterance
-    if #available(iOS 16.0, *) {
-      u = AVSpeechUtterance(attributedString: spokenText(text))
-    } else {
-      u = AVSpeechUtterance(string: text.replacingOccurrences(of: "Minder", with: "Mynder"))
+    let u = AVSpeechUtterance(string: pronounced(text))
+    // Use the voice, rate and pitch chosen in Settings > Accessibility >
+    // Spoken Content (what the user hears in the Settings preview). The voice
+    // below is the fallback when no such preference applies.
+    if #available(iOS 14.0, *) {
+      u.prefersAssistiveTechnologySettings = true
     }
     u.voice = best()
     u.rate = AVSpeechUtteranceDefaultSpeechRate
