@@ -80,3 +80,17 @@ Still open:
 - [ ] Enroll in Play App Signing (default for new apps). A lost upload key can then be reset via Play Console > Setup > App signing.
 - [ ] iOS spoken place reminders use a pre-recorded notification sound (iOS forbids starting audio after a background location wake: audiomxd "Cannot start playing"). Verify on a real device: open the app once after adding/editing places so recordings exist (Library/Sounds/mm_speech_*.caf).
 - [ ] iOS Focus / Do Not Disturb hides reminders unless Time Sensitive is allowed. Time Sensitive needs a PAID Apple Developer account (personal teams are rejected). Then add `com.apple.developer.usernotifications.time-sensitive` in Runner.entitlements.
+
+## Google Play (existing Play Console account)
+- [ ] Create the upload keystore (.jks) + android/key.properties (git-ignored); add its SHA-1 (and Play App Signing SHA-1 after first upload) to the Android Maps key restriction and to Firebase (Google Sign-In).
+- [ ] Build an App Bundle: `flutter build appbundle --release`; enable R8 only after testing keep rules.
+- [ ] Closed testing track: invite >= 12 testers (Google accounts), keep them opted in 14 consecutive days (personal accounts created after 13 Nov 2023). Sideloaded APK testers do NOT count.
+- [ ] Testers who had the sideloaded APK must uninstall it first (different signature).
+- [ ] Play Console: Data safety form, foreground service declarations (location, mediaPlayback), background location declaration + video, privacy policy URL, content rating, target audience.
+- [ ] Apply for production access from the Dashboard.
+
+## Apple App Store
+- [ ] Apple Developer Program ($99/yr); identity check 1–2 days.
+- [ ] App Store Connect app record (bundle id com.mapminder.app); Time Sensitive capability; distribution signing.
+- [ ] TestFlight: internal testers (no review) → external testers (beta review for the first build, usually < 1 day). Builds expire after 90 days.
+- [ ] App Store submission: screenshots, privacy policy URL, App Privacy answers, review notes explaining "Always" location and background audio (spoken reminders).

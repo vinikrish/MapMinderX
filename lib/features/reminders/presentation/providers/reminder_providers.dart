@@ -5,18 +5,24 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:spoken_alert/spoken_alert.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../core/database/app_database.dart';
 import '../../../../core/notifications/notification_service.dart';
+import '../../../settings/domain/app_settings.dart';
+import '../../../../core/notifications/alert_style.dart';
 import '../../../../core/notifications/spoken_reminders.dart';
 import '../../../../core/permissions/permission_service.dart';
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../entries/presentation/providers/entry_providers.dart';
+import '../../../entries/domain/models/entry.dart';
+import '../../../geofence/background/background_notes.dart';
 import '../../../geofence/background/geofence_callback.dart';
 import '../../../geofence/data/geofence_sync_service.dart';
 import '../../../geofence/data/native_geofence_service.dart';
 import '../../../geofence/domain/geofence_event_handler.dart';
+import '../../../geofence/domain/precise_places.dart';
 import '../../../geofence/domain/presence.dart';
 import '../../../settings/presentation/providers/settings_providers.dart';
 import '../../data/reminder_repository.dart';
@@ -50,6 +56,7 @@ final geofenceSyncServiceProvider = Provider<GeofenceSyncService>((ref) {
     native: ref.watch(nativeGeofenceServiceProvider),
     platformLimit: platformGeofenceLimit,
     trackerSupported: trackerSupportedOnThisPlatform,
+    preciseSmallPlaces: preciseTrackingOnThisPlatform,
   );
 });
 
@@ -112,6 +119,48 @@ class ReminderSyncState {
 /// with the OS, (3) schedules time-reminder notifications. On sign-out it
 /// removes all of that, so no reminder data of a previous user is left.
 const _kLastForcedGeofenceRefresh = 'geofence.lastForcedRefreshAt';
+
+/// iOS: the sentence recorded for each enabled place reminder. Must match the
+/// text built by the background handler exactly (GeofenceEventHandler
+/// substitutes the same defaults).
+List<String> locationSpeechTexts({
+  required List<Reminder> reminders,
+  required Map<String, Entry> entryById,
+  required SpokenContent content,
+}) {
+  return [
+    for (final r in reminders)
+      if (r.isLocation && r.enabled && entryById[r.entryId] != null)
+        spokenReminderText(
+          title: locationNotificationTitle(entryById[r.entryId]!.title),
+          body: locationNotificationBody(
+              locationReminderBody(entryById[r.entryId]!.notes)),
+          content: content,
+        ),
+  ];
+}
+
+/// iOS: how many place reminders already have their spoken recording
+/// (Reminder readiness). Null on Android or while loading.
+final iosRecordingStatusProvider =
+    FutureProvider.autoDispose<({int have, int total})?>((ref) async {
+  if (defaultTargetPlatform != TargetPlatform.iOS) return null;
+  final entries = ref.watch(entriesProvider).valueOrNull;
+  final reminders = ref.watch(remindersProvider).valueOrNull;
+  final settings = ref.watch(settingsProvider);
+  if (entries == null || reminders == null) return null;
+  if (settings.speakMode == SpeakMode.off) return null;
+  final texts = locationSpeechTexts(
+    reminders: reminders,
+    entryById: {for (final e in entries) e.id: e},
+    content: settings.spokenContent,
+  ).toSet();
+  var have = 0;
+  for (final t in texts) {
+    if (await const SpokenAlert().existingSpeechSound(t) != null) have++;
+  }
+  return (have: have, total: texts.length);
+});
 
 class ReminderSyncController extends Notifier<ReminderSyncState> {
   Timer? _debounce;
@@ -182,6 +231,10 @@ class ReminderSyncController extends Notifier<ReminderSyncState> {
     final now = DateTime.now();
     final entryById = {for (final e in entries) e.id: e};
 
+    // Native background work (background check / iOS relaunch) since the
+    // last sync: add it to the activity log.
+    await importBackgroundNotes(db);
+
     var geofenceResult = state.geofence;
     var scheduledCount = state.scheduledTimeNotifications;
     String? error;
@@ -202,10 +255,21 @@ class ReminderSyncController extends Notifier<ReminderSyncState> {
           longitude: entry.longitude,
           radiusMeters: r.radiusMeters ?? settings.defaultRadiusMeters,
           cooldownSeconds: Value(settings.cooldown.inSeconds),
+          entryCreatedAt: Value(entry.createdAt),
           updatedAt: now,
         ));
       }
       await db.replaceLocationIndex(rows);
+      // iOS: give the precise tracker its places BEFORE registering the
+      // warning areas, because iOS reports "inside" right after registering
+      // and the tracker must know the places by then.
+      if (preciseTrackingOnThisPlatform) {
+        try {
+          await _syncPrecisePlaces(db, settings);
+        } catch (e) {
+          await _safeLog(db, 'error', 'Precise tracking setup failed: $e');
+        }
+      }
 
       // Recent position: picks the nearest places when they do not all fit,
       // and records which places the user is in right now.
@@ -275,19 +339,10 @@ class ReminderSyncController extends Notifier<ReminderSyncState> {
       // Spoken date/time reminders (a failure must not block notifications).
       var iosSounds = const <String, String>{};
       try {
-        final locationTexts = <String>[];
-        for (final r in reminders) {
-          if (!r.isLocation || !r.enabled) continue;
-          final entry = entryById[r.entryId];
-          if (entry == null) continue;
-          // Must match the text built by the background handler exactly
-          // (GeofenceEventHandler substitutes the same defaults).
-          locationTexts.add(spokenReminderText(
-            title: locationNotificationTitle(entry.title),
-            body: locationNotificationBody(locationReminderBody(entry.notes)),
-            content: settings.spokenContent,
-          ));
-        }
+        final locationTexts = locationSpeechTexts(
+            reminders: reminders,
+            entryById: entryById,
+            content: settings.spokenContent);
         iosSounds = await applyTimeReminderSpeech(
           planned: planned,
           enabled: settings.speakTimeReminders,
@@ -295,6 +350,7 @@ class ReminderSyncController extends Notifier<ReminderSyncState> {
           content: settings.spokenContent,
           now: now,
           iosLocationTexts: locationTexts,
+          asCall: settings.speakAsCall,
         );
       } catch (e) {
         await _safeLog(db, 'error', 'Spoken date/time reminders: $e');
@@ -309,12 +365,75 @@ class ReminderSyncController extends Notifier<ReminderSyncState> {
       await _safeLog(db, 'error', 'Time reminder sync failed: $e');
     }
 
+    // 3) iOS: small places for precise GPS tracking near arrival.
+    if (preciseTrackingOnThisPlatform) {
+      try {
+        await _syncPrecisePlaces(db, settings);
+      } catch (e) {
+        await _safeLog(db, 'error', 'Precise tracking setup failed: $e');
+      }
+    }
+
     state = ReminderSyncState(
       geofence: geofenceResult,
       scheduledTimeNotifications: scheduledCount,
       lastSyncedAt: now,
       error: error,
     );
+  }
+
+  /// iOS: imports precise-tracking fires, then hands the current small
+  /// places (with their notification text, sound and cooldown state) to the
+  /// native tracker.
+  Future<void> _syncPrecisePlaces(AppDatabase db, AppSettings settings) async {
+    const plugin = SpokenAlert();
+    final fires = await plugin.takePreciseFires();
+    await importPreciseFires(
+        db, [for (final m in fires) ?PreciseFire.fromMap(m)]);
+
+    final speakMode = switch (settings.speakMode) {
+      SpeakMode.off => 'off',
+      SpeakMode.carAudioOnly => 'car',
+      SpeakMode.always => 'always',
+    };
+    final attention = settings.alertStyle == AlertStyle.attention;
+    final places = <Map<String, Object?>>[];
+    for (final r in await db.enabledLocationReminders()) {
+      if (!needsPreciseTracking(r.radiusMeters)) continue;
+      final title = locationNotificationTitle(r.title);
+      final body = locationNotificationBody(r.body);
+      String? speech;
+      var speechMs = 3000;
+      if (settings.speakMode != SpeakMode.off) {
+        speech = await plugin.existingSpeechSound(spokenReminderText(
+            title: title, body: body, content: settings.spokenContent));
+        if (speech != null) {
+          speechMs = await plugin.soundDurationMs(speech) ?? speechMs;
+        }
+      }
+      places.add({
+        'id': r.reminderId,
+        'entryId': r.entryId,
+        'lat': r.latitude,
+        'lng': r.longitude,
+        'radius': r.radiusMeters,
+        'outer': preciseOuterRadius(r.radiusMeters),
+        'createdAtMs': (r.entryCreatedAt ?? r.updatedAt).millisecondsSinceEpoch,
+        'title': title,
+        'body': body,
+        'payload': '$kPayloadLocationPrefix${r.entryId}',
+        'notificationId': locationNotificationId(r.reminderId),
+        'speechSound': speech,
+        'speechMs': speechMs,
+        'speakMode': speakMode,
+        'chime': attention ? 'reminder_chime.wav' : null,
+        'chimeMs': attention ? 2700 : 1500,
+        'cooldownSec': r.cooldownSeconds,
+        'lastFiredMs': r.lastTriggeredAt?.millisecondsSinceEpoch,
+        'presence': r.presence,
+      });
+    }
+    await plugin.setPrecisePlaces(places);
   }
 
   /// Removes everything reminder-related from the device (sign-out).
@@ -336,6 +455,11 @@ class ReminderSyncController extends Notifier<ReminderSyncState> {
       await clearTimeReminderSpeech();
     } catch (e) {
       debugPrint('ReminderSyncController: clearing speech failed: $e');
+    }
+    if (preciseTrackingOnThisPlatform) {
+      try {
+        await const SpokenAlert().setPrecisePlaces(const []);
+      } catch (_) {}
     }
     try {
       await db.clearLocationIndex();

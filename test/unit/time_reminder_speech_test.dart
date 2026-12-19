@@ -58,4 +58,19 @@ void main() {
     expect(items.map((i) => i.id).toSet(), hasLength(items.length));
     expect(items.every((i) => i.id > 0 && i.id != kTestSpeechId), isTrue);
   });
+
+  test('phone-call option is off unless chosen, and passed through', () {
+    final p = [_p('1', now.add(const Duration(hours: 1)))];
+    final off = buildScheduledSpeech(
+        planned: p, mode: SpeakMode.always, content: SpokenContent.notificationText, now: now);
+    expect(off.single.asCall, isFalse);
+    expect(off.single.toMap()['asCall'], false);
+    final on = buildScheduledSpeech(
+        planned: p,
+        mode: SpeakMode.always,
+        content: SpokenContent.notificationText,
+        now: now,
+        asCall: true);
+    expect(on.single.toMap()['asCall'], true);
+  });
 }

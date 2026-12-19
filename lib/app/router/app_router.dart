@@ -18,6 +18,7 @@ import '../../features/settings/presentation/screens/map_legend_screen.dart';
 import '../../features/settings/presentation/screens/reminder_log_screen.dart';
 import '../../features/settings/presentation/screens/reminder_readiness_screen.dart';
 import '../../features/settings/presentation/screens/settings_screen.dart';
+import '../../features/tags/presentation/screens/tags_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   // Listen to auth state so the router refreshes when sign-in changes.
@@ -119,6 +120,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/legend',
         builder: (context, state) => const MapLegendScreen(),
+      ),
+      GoRoute(
+        path: '/settings/tags',
+        builder: (context, state) => const TagsScreen(),
       ),
     ],
   );

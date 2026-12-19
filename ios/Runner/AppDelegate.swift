@@ -3,6 +3,7 @@ import GoogleMaps
 import UIKit
 import UserNotifications
 import native_geofence
+import spoken_alert
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
@@ -26,6 +27,9 @@ import native_geofence
     // flutter_local_notifications: show notifications while the app is in the
     // foreground and deliver tap responses to Dart.
     UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
+    // Small places: resume precise tracking if iOS started the app in the
+    // background (it was terminated); nothing happens without small places.
+    SpokenAlertPlugin.applicationDidLaunch(launchOptions: launchOptions)
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }

@@ -1,8 +1,15 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:spoken_alert/spoken_alert.dart';
 
 import '../../../../app/providers.dart';
 import '../../../../core/widgets/app_logo_title.dart';
+import '../../domain/activity_log_report.dart';
+import '../providers/settings_providers.dart';
 import '../../../reminders/presentation/providers/reminder_providers.dart';
 import '../../../reminders/presentation/reminder_format.dart';
 import '../../../reminders/presentation/widgets/status_colors.dart';
@@ -10,6 +17,43 @@ import '../../../reminders/presentation/widgets/status_colors.dart';
 /// Recent reminder activity, newest first.
 class ReminderLogScreen extends ConsumerWidget {
   const ReminderLogScreen({super.key});
+
+  /// Sends the whole log plus app/settings details through the share sheet.
+  Future<void> _export(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final rows = await ref.read(appDatabaseProvider).allEvents();
+      final info = await PackageInfo.fromPlatform();
+      final s = ref.read(settingsProvider);
+      final text = buildActivityLogReport(
+        entries: [
+          for (final r in rows) LogLine(r.occurredAt, r.kind, r.message),
+        ],
+        details: {
+          'App': '${info.version} (${info.buildNumber})',
+          'Platform': '${defaultTargetPlatform.name} '
+              '${Platform.operatingSystemVersion}',
+          'Speak reminders aloud': s.speakMode.label,
+          'What to say': s.spokenContent.label,
+          'Speak date/time reminders': s.speakTimeReminders ? 'on' : 'off',
+          if (defaultTargetPlatform == TargetPlatform.android)
+            'Car Bluetooth as phone call (without Android Auto)':
+                s.speakAsCall ? 'on' : 'off',
+          'Alert style': s.alertStyle.label,
+          'Repeat alert cooldown': '${s.cooldownMinutes} min',
+        },
+        now: DateTime.now(),
+      );
+      final ok = await const SpokenAlert()
+          .shareText(text, subject: 'Map Minder activity log');
+      if (!ok) {
+        messenger.showSnackBar(
+            const SnackBar(content: Text('Could not open the share sheet.')));
+      }
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Could not export: $e')));
+    }
+  }
 
   Future<void> _clear(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
@@ -69,6 +113,11 @@ class ReminderLogScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const AppLogoTitle(title: 'Activity log'),
         actions: [
+          IconButton(
+            tooltip: 'Send the log (email, messages, ...)',
+            icon: const Icon(Icons.ios_share),
+            onPressed: () => _export(context, ref),
+          ),
           TextButton(
             onPressed: () => _clear(context, ref),
             child: const Text('Clear'),

@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:native_geofence/native_geofence.dart';
@@ -11,13 +12,20 @@ import '../../../core/notifications/spoken_reminders.dart';
 import '../data/geofence_sync_service.dart';
 import '../data/native_geofence_service.dart';
 import '../domain/active_geofence_selector.dart';
+import '../domain/announcement_planner.dart';
+import '../domain/precise_places.dart';
 import '../domain/geofence_event_handler.dart';
 import '../domain/presence.dart';
+import 'background_notes.dart';
 
 /// Whether this platform can re-register geofences from a background callback
 /// (the "tracker" refresh). native_geofence 1.2.1 supports it on Android only.
 bool get trackerSupportedOnThisPlatform =>
     defaultTargetPlatform == TargetPlatform.android;
+
+/// iOS: small places use a warning area + precise GPS (PreciseTracker).
+bool get preciseTrackingOnThisPlatform =>
+    defaultTargetPlatform == TargetPlatform.iOS;
 
 int get platformGeofenceLimit => defaultTargetPlatform == TargetPlatform.iOS
     ? kIosGeofenceLimit
@@ -48,6 +56,7 @@ Future<void> mapMinderGeofenceCallback(GeofenceCallbackParams params) async {
     }
   }
   try {
+    await importBackgroundNotes(db);
     final notifications = NotificationService();
     await notifications.initialize(configureTimezone: false);
 
@@ -55,6 +64,7 @@ Future<void> mapMinderGeofenceCallback(GeofenceCallbackParams params) async {
     var style = AlertStyle.attention;
     var speakMode = SpeakMode.carAudioOnly;
     var spokenContent = SpokenContent.notificationText;
+    var speakAsCall = kDefaultSpeakAsCall;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
@@ -62,6 +72,7 @@ Future<void> mapMinderGeofenceCallback(GeofenceCallbackParams params) async {
       final speech = readSpeechSettings(prefs);
       speakMode = speech.mode;
       spokenContent = speech.content;
+      speakAsCall = speech.asCall;
     } catch (_) {}
     final speaker = ReminderSpeaker();
 
@@ -98,11 +109,21 @@ Future<void> mapMinderGeofenceCallback(GeofenceCallbackParams params) async {
           style: style,
         );
         // Speech is extra: a failure here must not undo the notification.
+        var route = 'unknown';
+        // Start it after the notification sound so the two do not overlap
+        // (Android Auto mutes the sound; the short wait is harmless there).
+        if (speakMode != SpeakMode.off) {
+          await Future<void>.delayed(style == AlertStyle.attention
+              ? kChimeDuration
+              : kStandardSoundDuration);
+        }
         final outcome = await speaker.speakReminder(
           title: title,
           body: body,
           mode: speakMode,
           content: spokenContent,
+          asCall: speakAsCall,
+          onRoute: (r) => route = r,
           onError: (e) => db
               .logEvent('error', 'Could not speak "$title": $e',
                   reminderId: reminderId)
@@ -114,16 +135,68 @@ Future<void> mapMinderGeofenceCallback(GeofenceCallbackParams params) async {
               .logEvent(
                   'location_spoken',
                   outcome == SpeakOutcome.spoken
-                      ? 'Spoke "$title" aloud.'
-                      : 'Spoke "$title" aloud, but the phone refused audio '
-                          'focus (car may not have played it).',
+                      ? 'Spoke "$title" aloud via ${describeSpeechRoute(route)} '
+                          '(audio focus granted).'
+                      : 'Spoke "$title" via ${describeSpeechRoute(route)}, but '
+                          'the phone refused audio focus (it may not have '
+                          'been heard).',
                   reminderId: reminderId)
               .catchError((Object _) {});
         }
       },
     );
 
-    for (final geofence in params.geofences) {
+    // Several places in one event (e.g. two shops in one mall): oldest
+    // place first. Each is handled (and on Android spoken) before the next.
+    final created = <String, DateTime?>{};
+    for (final g in params.geofences) {
+      if (g.id == kTrackerGeofenceId) continue;
+      created[g.id] = (await db.locationReminderById(g.id))?.entryCreatedAt;
+    }
+    final ordered = [
+      ...params.geofences.where((g) => g.id == kTrackerGeofenceId),
+      ...orderByPlaceAge(created.keys.toList(), (id) => created[id])
+          .map((id) => params.geofences.firstWhere((g) => g.id == id)),
+    ];
+    if (preciseTrackingOnThisPlatform) {
+      // Fires posted by precise tracking since the last time: add them to
+      // the cooldowns and the activity log first.
+      try {
+        final fires = await const SpokenAlert().takePreciseFires();
+        await importPreciseFires(
+            db, [for (final m in fires) ?PreciseFire.fromMap(m)]);
+      } catch (_) {}
+    }
+    for (final geofence in ordered) {
+      if (preciseTrackingOnThisPlatform && geofence.id != kTrackerGeofenceId) {
+        final row = await db.locationReminderById(geofence.id);
+        if (row != null && needsPreciseTracking(row.radiusMeters)) {
+          // The warning area of a small place: follow the position with GPS;
+          // the reminder fires at the real distance (PreciseTracker).
+          if (params.event == GeofenceEvent.enter) {
+            var started = false;
+            try {
+              started = await const SpokenAlert().startPreciseTracking();
+            } catch (_) {}
+            // iOS may report the same warning area twice in a row: log it
+            // at most once per place per 10 minutes.
+            final kind = started ? 'location_approach' : 'error';
+            final last = await db.lastEventAt(kind, geofence.id);
+            if (last == null ||
+                DateTime.now().difference(last) > const Duration(minutes: 10)) {
+              await db.logEvent(
+                kind,
+                started
+                    ? 'Near "${row.title}": watching your position precisely.'
+                    : 'Near "${row.title}", but precise tracking could not '
+                        'start (open the app once to set it up).',
+                reminderId: geofence.id,
+              );
+            }
+          }
+          continue;
+        }
+      }
       if (geofence.id == kTrackerGeofenceId) {
         // The user left the tracker circle: recompute the nearest places.
         await _refreshAfterTrackerExit(db, params.location);
@@ -174,34 +247,162 @@ Future<void> _showIosLocationReminder({
       final speak = mode == SpeakMode.always ||
           await plugin.isCarOrBluetoothAudioConnected();
       if (speak) {
-        sound = await plugin.existingSpeechSound(
-            spokenReminderText(title: title, body: body, content: content));
+        final text =
+            spokenReminderText(title: title, body: body, content: content);
+        sound = await plugin.existingSpeechSound(text);
         if (sound == null) {
-          reason = 'the recording is missing (open the app once to prepare it)';
+          // Missing (e.g. a place added on another device): try to record it
+          // now. Recording does not play audio, so iOS may allow it in the
+          // background; give up after a few seconds and use the chime.
+          try {
+            sound = await plugin
+                .prepareSpeechSound(text)
+                .timeout(const Duration(seconds: 6));
+          } catch (_) {}
+          if (sound == null) {
+            reason = 'its recording is missing and could not be made in time '
+                '(open the app once to prepare it)';
+          }
         }
       }
     } catch (e) {
       reason = '$e';
     }
   }
-  await notifications.showLocationReminder(
-    reminderId: reminderId,
-    entryId: entryId,
-    title: title,
-    body: body,
-    style: style,
-    iosSound: sound,
-  );
+  // Several places firing together play one after another (oldest place
+  // first), each as a notification scheduled for its turn.
+  var durationMs = (style == AlertStyle.attention
+          ? kChimeDuration
+          : kStandardSoundDuration)
+      .inMilliseconds;
+  if (sound != null) {
+    try {
+      durationMs = await const SpokenAlert().soundDurationMs(sound) ?? durationMs;
+    } catch (_) {}
+  }
+  var waitMs = 0;
+  try {
+    waitMs = await _queueIosAnnouncement(
+      db: db,
+      notifications: notifications,
+      reminderId: reminderId,
+      entryId: entryId,
+      title: title,
+      body: body,
+      style: style,
+      sound: sound,
+      durationMs: durationMs,
+    );
+  } catch (e) {
+    // Never lose the reminder because of the queue.
+    await notifications.showLocationReminder(
+      reminderId: reminderId,
+      entryId: entryId,
+      title: title,
+      body: body,
+      style: style,
+      iosSound: sound,
+    );
+    try {
+      await db.logEvent('error', 'Announcement queue failed: $e',
+          reminderId: reminderId);
+    } catch (_) {}
+  }
+  final when = waitMs > 2500 ? ' in ${(waitMs / 1000).round()} s, after the others' : '';
   try {
     if (sound != null) {
       await db.logEvent('location_spoken',
-          'Spoke "$title" aloud (as the notification sound).',
+          'Spoke "$title" aloud (as the notification sound)$when.',
           reminderId: reminderId);
     } else if (reason.isNotEmpty) {
       await db.logEvent('error', 'Could not speak "$title": $reason',
           reminderId: reminderId);
     }
   } catch (_) {}
+}
+
+/// Length of the Map Minder chime (reminder_chime.wav, 2.6 s) and a rough
+/// length for the phone's standard notification sound.
+const Duration kChimeDuration = Duration(milliseconds: 2700);
+const Duration kStandardSoundDuration = Duration(milliseconds: 1500);
+
+/// iOS: puts a place reminder in the announcement queue and (re)schedules
+/// every waiting notification for its turn. Returns the wait in ms.
+Future<int> _queueIosAnnouncement({
+  required AppDatabase db,
+  required NotificationService notifications,
+  required String reminderId,
+  required String entryId,
+  required String title,
+  required String body,
+  required AlertStyle style,
+  required String? sound,
+  required int durationMs,
+}) async {
+  final now = DateTime.now();
+  await db.deleteAnnouncementsEndedBefore(
+      now.subtract(const Duration(minutes: 2)));
+  final rows = await db.announcements();
+  final placeCreatedAt =
+      (await db.locationReminderById(reminderId))?.entryCreatedAt;
+  final layout = layoutAnnouncements(
+    existing: [
+      for (final r in rows)
+        Announcement(
+          id: r.reminderId,
+          startAt: DateTime.fromMillisecondsSinceEpoch(r.startAtMs),
+          duration: Duration(milliseconds: r.durationMs),
+          placeCreatedAt: r.entryCreatedAt,
+        ),
+    ],
+    newItem: Announcement(
+      id: reminderId,
+      startAt: now,
+      duration: Duration(milliseconds: durationMs),
+      placeCreatedAt: placeCreatedAt,
+    ),
+    now: now,
+  );
+
+  // Move waiting ones whose turn changed.
+  for (final r in rows) {
+    final at = layout[r.reminderId];
+    if (at == null || r.reminderId == reminderId) continue;
+    if (at.millisecondsSinceEpoch == r.startAtMs) continue;
+    await db.putAnnouncement(r.copyWith(startAtMs: at.millisecondsSinceEpoch).toCompanion(true));
+    await notifications.showLocationReminderAt(
+      reminderId: r.reminderId,
+      entryId: r.entryId,
+      title: r.title,
+      body: r.body,
+      at: at,
+      style: AlertStyle.fromName(r.style),
+      iosSound: r.sound,
+    );
+  }
+
+  final at = layout[reminderId]!;
+  await db.putAnnouncement(AnnouncementQueueCompanion.insert(
+    reminderId: reminderId,
+    entryId: entryId,
+    title: title,
+    body: body,
+    sound: Value(sound),
+    style: style.name,
+    entryCreatedAt: Value(placeCreatedAt),
+    startAtMs: at.millisecondsSinceEpoch,
+    durationMs: durationMs,
+  ));
+  await notifications.showLocationReminderAt(
+    reminderId: reminderId,
+    entryId: entryId,
+    title: title,
+    body: body,
+    at: at,
+    style: style,
+    iosSound: sound,
+  );
+  return at.difference(now).inMilliseconds;
 }
 
 /// A fresh position for checking geofence events, or null if none is

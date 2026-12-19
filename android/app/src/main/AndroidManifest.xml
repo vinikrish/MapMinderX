@@ -81,6 +81,17 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
             </intent-filter>
         </receiver>
+        <!-- Background check: re-registers saved places with Google Play
+             services every ~6 h (GeofenceRefreshWorker). This receiver only
+             keeps that schedule in place after a reboot or an app update. -->
+        <receiver
+            android:name=".BackgroundCheckReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+            </intent-filter>
+        </receiver>
         <service
             android:name="com.chunkytofustudios.native_geofence.NativeGeofenceForegroundService"
             android:foregroundServiceType="location"
@@ -107,5 +118,8 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
+        <!-- Spoken reminders: read whether Android Auto is connected
+             (androidx.car.app.connection provider of the Android Auto app). -->
+        <package android:name="com.google.android.projection.gearhead"/>
     </queries>
 </manifest>

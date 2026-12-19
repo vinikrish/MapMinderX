@@ -2,7 +2,7 @@
 
 /// How many characters of a place's notes appear in reminder notifications
 /// and spoken reminders.
-const int kReminderNotesMaxChars = 120;
+const int kReminderNotesMaxChars = 200;
 
 /// Length of [notes] as reminders count it (spaces and line breaks collapsed).
 int reminderNotesLength(String notes) =>

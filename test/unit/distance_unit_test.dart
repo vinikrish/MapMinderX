@@ -54,6 +54,6 @@ void main() {
     expect(AppSettings.describeCooldown(60), '1 hour');
     expect(AppSettings.describeCooldown(360), '6 hours');
     expect(AppSettings.describeCooldown(1440), '1 day');
-    expect(const AppSettings().cooldown, const Duration(hours: 6));
+    expect(const AppSettings().cooldown, const Duration(minutes: 30));
   });
 }

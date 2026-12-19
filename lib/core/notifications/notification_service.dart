@@ -288,6 +288,42 @@ class NotificationService {
     );
   }
 
+  /// Shows a location reminder at [at] (iOS announcement queue). Replaces a
+  /// pending one with the same reminder id. Shows it now if [at] is close.
+  Future<void> showLocationReminderAt({
+    required String reminderId,
+    required String entryId,
+    required String title,
+    required String body,
+    required DateTime at,
+    AlertStyle style = AlertStyle.attention,
+    String? iosSound,
+  }) async {
+    final id = locationNotificationId(reminderId);
+    final payload = '$kPayloadLocationPrefix$entryId';
+    final details =
+        _withIosSound(_details(AlertKind.location, style, body), iosSound);
+    await _plugin.cancel(id: id);
+    if (at.difference(DateTime.now()) < const Duration(milliseconds: 1200)) {
+      await _plugin.show(
+          id: id,
+          title: title,
+          body: body,
+          notificationDetails: details,
+          payload: payload);
+      return;
+    }
+    await _plugin.zonedSchedule(
+      id: id,
+      scheduledDate: tz.TZDateTime.from(at.toUtc(), tz.UTC),
+      notificationDetails: details,
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+      title: title,
+      body: body,
+      payload: payload,
+    );
+  }
+
   /// Shows a test notification immediately (Settings > Reminder readiness).
   Future<void> showTest({AlertStyle style = AlertStyle.attention}) async {
     const body = 'Notifications are working on this device.';

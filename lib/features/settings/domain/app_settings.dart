@@ -16,7 +16,7 @@ const List<double> kRadiusPresetsMeters = [
 ];
 
 /// Default time before the same location reminder may fire again.
-const int kDefaultCooldownMinutes = 6 * 60;
+const int kDefaultCooldownMinutes = 30;
 
 /// Cooldown choices offered in Settings, in minutes.
 const List<int> kCooldownPresetsMinutes = [30, 60, 180, 360, 720, 1440];
@@ -31,6 +31,7 @@ class AppSettings {
     this.speakMode = SpeakMode.carAudioOnly,
     this.spokenContent = SpokenContent.notificationText,
     this.speakTimeReminders = true,
+    this.speakAsCall = true,
   });
 
   final DistanceUnit distanceUnit;
@@ -43,6 +44,9 @@ class AppSettings {
   /// Also speak date/time reminders (when speaking is not off).
   final bool speakTimeReminders;
 
+  /// Android: speak over the car's Bluetooth call channel (no Android Auto).
+  final bool speakAsCall;
+
   Duration get cooldown => Duration(minutes: cooldownMinutes);
 
   AppSettings copyWith({
@@ -53,6 +57,7 @@ class AppSettings {
     SpeakMode? speakMode,
     SpokenContent? spokenContent,
     bool? speakTimeReminders,
+    bool? speakAsCall,
   }) {
     return AppSettings(
       distanceUnit: distanceUnit ?? this.distanceUnit,
@@ -62,6 +67,7 @@ class AppSettings {
       speakMode: speakMode ?? this.speakMode,
       spokenContent: spokenContent ?? this.spokenContent,
       speakTimeReminders: speakTimeReminders ?? this.speakTimeReminders,
+      speakAsCall: speakAsCall ?? this.speakAsCall,
     );
   }
 

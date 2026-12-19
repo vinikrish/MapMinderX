@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:spoken_alert/spoken_alert.dart';
 
+import '../../../../app/providers.dart';
 import '../../../../core/notifications/notification_service.dart';
 import '../../../../core/notifications/spoken_reminders.dart';
 import '../../../reminders/data/time_reminder_speech.dart';
@@ -26,6 +27,16 @@ class ReminderReadinessScreen extends ConsumerStatefulWidget {
 
 enum _Status { ok, problem, info }
 
+/// Android: background check and battery setting (null on iOS).
+final _backgroundStatusProvider =
+    FutureProvider.autoDispose<BackgroundStatus?>((ref) async {
+  try {
+    return await const SpokenAlert().backgroundStatus();
+  } catch (_) {
+    return null;
+  }
+});
+
 class _ReminderReadinessScreenState
     extends ConsumerState<ReminderReadinessScreen> {
   @override
@@ -38,6 +49,7 @@ class _ReminderReadinessScreenState
     if (!mounted) return;
     ref.invalidate(permissionSnapshotProvider);
     ref.invalidate(exactAlarmsAllowedProvider);
+    ref.invalidate(_backgroundStatusProvider);
     ref.read(reminderSyncControllerProvider.notifier).requestSync();
   }
 
@@ -110,6 +122,8 @@ class _ReminderReadinessScreenState
     required NotificationService notifications,
   }) {
     final geofence = sync.geofence;
+    final recordings = ref.watch(iosRecordingStatusProvider).valueOrNull;
+    final background = ref.watch(_backgroundStatusProvider).valueOrNull;
     final ready = snap.locationRemindersReady && sync.error == null;
     final always = alwaysLocationLabel;
 
@@ -170,13 +184,35 @@ class _ReminderReadinessScreenState
             ),
           ),
           _CheckRow(
-            status: _Status.info,
-            title: 'Battery',
-            detail: 'Set Map Minder to "Unrestricted" in the phone\'s battery '
-                'settings so reminders arrive reliably.',
-            actionLabel: 'Open app settings',
-            onAction: () => _run(() => permissions.openAppSettings(),
+            status: background?.batteryUnrestricted == true
+                ? _Status.ok
+                : _Status.problem,
+            title: background?.batteryUnrestricted == true
+                ? 'Battery usage: Unrestricted'
+                : 'Battery usage: not Unrestricted',
+            detail: background?.batteryUnrestricted == true
+                ? 'Android will not hold back Map Minder\'s background work.'
+                : 'Android may delay Map Minder\'s background work when the '
+                    'app has not been opened for a while. Open the app '
+                    'settings, tap "App battery usage" and choose '
+                    '"Unrestricted".',
+            actionLabel: background?.batteryUnrestricted == true
+                ? null
+                : 'Open app settings',
+            onAction: () => _run(
+                () => const SpokenAlert().openAppBatterySettings(),
                 'Could not open settings. Please try again.'),
+          ),
+          _CheckRow(
+            status: background?.lastResult == null ||
+                    background!.lastResult == 'ok' ||
+                    background.lastResult == 'no_places'
+                ? _Status.info
+                : _Status.problem,
+            title: 'Background check: ${_lastCheckText(background)}',
+            detail: 'About every 6 hours Map Minder registers your places '
+                'with the phone again, so reminders keep working even if '
+                'you do not open the app.',
           ),
         ],
         _CheckRow(
@@ -185,6 +221,21 @@ class _ReminderReadinessScreenState
               '${geofence.totalPlaces}',
           detail: _watchedDetail(geofence.isOverflowing),
         ),
+        if (recordings != null)
+          _CheckRow(
+            status: recordings.have < recordings.total
+                ? _Status.problem
+                : _Status.ok,
+            title: 'Spoken recordings: ${recordings.have} of '
+                '${recordings.total} places',
+            detail: recordings.have < recordings.total
+                ? 'Keep Map Minder open with the screen on for a minute so it '
+                    'can record the missing ones. Places without a recording '
+                    'only play the chime.'
+                : 'Every place reminder can be spoken. The sound uses the '
+                    'iPad\'s "Ringer and Alerts" volume (Settings > Sounds), '
+                    'not the media volume.',
+          ),
         _CheckRow(
           status: _Status.info,
           title: 'Time reminders scheduled: ${sync.scheduledTimeNotifications}',
@@ -228,6 +279,7 @@ class _ReminderReadinessScreenState
                     body: 'This is how a reminder sounds.',
                     mode: SpeakMode.always,
                     content: settings.spokenContent,
+                    asCall: settings.speakAsCall,
                     onError: (e) => error = e,
                   );
                   String? voice;
@@ -248,6 +300,13 @@ class _ReminderReadinessScreenState
                   }
                 }, 'Could not test speech.'),
               ),
+              if (isAndroidPlatform)
+                FilledButton.tonalIcon(
+                  icon: const Icon(Icons.directions_car_outlined),
+                  label: const Text('Car audio test (Android Auto)'),
+                  onPressed: () =>
+                      _run(_carAudioTest, 'Could not run the car audio test.'),
+                ),
               FilledButton.tonalIcon(
                 icon: const Icon(Icons.timer_outlined),
                 label: const Text('Test a scheduled notification in 15 seconds'),
@@ -260,6 +319,7 @@ class _ReminderReadinessScreenState
                       enabled: settings.speakTimeReminders,
                       mode: settings.speakMode,
                       content: settings.spokenContent,
+                      asCall: settings.speakAsCall,
                     );
                   } catch (_) {}
                   await notifications.scheduleTest(
@@ -289,6 +349,52 @@ class _ReminderReadinessScreenState
         ),
       ],
     );
+  }
+
+  String _lastCheckText(BackgroundStatus? s) {
+    final last = s?.lastCheck;
+    if (s == null || last == null) return 'not run yet';
+    final ago = DateTime.now().difference(last);
+    final when = ago.inMinutes < 2
+        ? 'just now'
+        : ago.inHours < 1
+            ? '${ago.inMinutes} min ago'
+            : ago.inHours < 48
+                ? '${ago.inHours} h ago'
+                : '${ago.inDays} days ago';
+    switch (s.lastResult) {
+      case 'ok':
+        return '$when, ${s.lastCount} places registered';
+      case 'no_places':
+        return '$when, no places to watch';
+      case 'location_off':
+        return '$when, location was off';
+      default:
+        return '$when, failed (${s.lastResult})';
+    }
+  }
+
+  /// Android: runs the car audio test and writes the result to the log.
+  Future<void> _carAudioTest() async {
+    _toast('Listen in the car: four numbered test sentences follow.');
+    final r = await const SpokenAlert().carAudioTest();
+    if (r == null) return;
+    final steps = [
+      for (final s in r.steps)
+        '${s.number} ${s.kind}: ${describeSpeechRoute(s.route)}'
+            '${s.focusGranted ? '' : ', no audio focus'}'
+            '${s.error == null ? '' : ', error ${s.error}'}',
+    ].join('; ');
+    final text = 'Car audio test (Android Auto '
+        '${r.androidAuto ? 'connected' : 'not connected'}; outputs: '
+        '${r.outputs}): $steps.';
+    try {
+      await ref.read(appDatabaseProvider).logEvent('car_audio_test', text);
+    } catch (_) {}
+    if (mounted) {
+      _toast('Done. Note which numbers you heard in the car. The details '
+          'are in the Activity log.');
+    }
   }
 
   String _watchedDetail(bool overflowing) {

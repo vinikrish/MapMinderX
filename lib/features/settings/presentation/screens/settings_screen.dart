@@ -44,6 +44,50 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
+  /// The "i" next to "Speak reminders aloud": how to get a natural voice.
+  void _showVoiceHelp(BuildContext context) {
+    const steps = [
+      'Open the Settings app > Accessibility > Spoken Content > '
+          'Voices > English (choose your region).',
+      'Download a voice marked "Premium" or "Enhanced" (for example '
+          'Ava, Zoe or Evan). It is 100 to 400 MB.',
+      'Optional: in Spoken Content, adjust the Speaking Rate.',
+      'Close Map Minder completely (swipe it away) and open it again. '
+          'Keep it open for about two minutes so it can record your '
+          'places with the new voice.',
+      'Check it with Settings > Reminder readiness > '
+          '"Test spoken reminder".',
+    ];
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Get a better voice'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Map Minder uses the best voice installed on this '
+                  'device and your Spoken Content settings.'),
+              const SizedBox(height: 12),
+              for (var i = 0; i < steps.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text('${i + 1}. ${steps[i]}'),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -178,7 +222,20 @@ class SettingsScreen extends ConsumerWidget {
           ),
           ListTile(
             leading: const Icon(Icons.record_voice_over_outlined),
-            title: const Text('Speak reminders aloud'),
+            title: Row(
+              children: [
+                const Flexible(child: Text('Speak reminders aloud')),
+                // iOS only: Android's text-to-speech settings differ between
+                // phone makers and versions, so exact steps can't be given.
+                if (defaultTargetPlatform == TargetPlatform.iOS)
+                  IconButton(
+                    tooltip: 'How to get a better voice',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.info_outline, size: 20),
+                    onPressed: () => _showVoiceHelp(context),
+                  ),
+              ],
+            ),
             subtitle: Text(
               '${settings.speakMode.label}\n${settings.speakMode.description}',
             ),
@@ -212,6 +269,22 @@ class SettingsScreen extends ConsumerWidget {
               if (picked != null) await notifier.setSpokenContent(picked);
             },
           ),
+          if (defaultTargetPlatform == TargetPlatform.android)
+            SwitchListTile(
+              secondary: const Icon(Icons.phone_in_talk_outlined),
+              title: const Text(
+                  'When Android Auto is not connected, use car Bluetooth as a '
+                  'phone call'),
+              subtitle: const Text(
+                'Android Auto is always used first. Without it, the car '
+                'interrupts its radio or music like a short call.',
+              ),
+              isThreeLine: true,
+              value: settings.speakAsCall && settings.speakMode != SpeakMode.off,
+              onChanged: settings.speakMode == SpeakMode.off
+                  ? null
+                  : notifier.setSpeakAsCall,
+            ),
           SwitchListTile(
             secondary: const Icon(Icons.event_outlined),
             title: const Text('Also speak date/time reminders'),
@@ -261,6 +334,13 @@ class SettingsScreen extends ConsumerWidget {
             title: const Text('Reminder activity log'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push('/settings/log'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.sell_outlined),
+            title: const Text('Tags'),
+            subtitle: const Text('Colors and your own tags'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => context.push('/settings/tags'),
           ),
           ListTile(
             leading: const Icon(Icons.map_outlined),

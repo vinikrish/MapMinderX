@@ -19,10 +19,12 @@ public class SpeakService extends Service {
     private static final String CHANNEL_ID = "mapminder_speaking";
     private static final int NOTIFICATION_ID = 938131;
     private static final String EXTRA_TEXT = "text";
+    private static final String EXTRA_AS_CALL = "asCall";
 
-    static void start(Context context, String text) {
+    static void start(Context context, String text, boolean asCall) {
         Intent i = new Intent(context, SpeakService.class);
         i.putExtra(EXTRA_TEXT, text);
+        i.putExtra(EXTRA_AS_CALL, asCall);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(i);
         } else {
@@ -47,7 +49,9 @@ public class SpeakService extends Service {
             stopSelfSafely(startId);
             return START_NOT_STICKY;
         }
-        Speaker.speak(getApplicationContext(), text, (focus, code, message) -> stopSelfSafely(startId));
+        boolean asCall = intent != null && intent.getBooleanExtra(EXTRA_AS_CALL, false);
+        Speaker.speak(getApplicationContext(), text, asCall,
+                (focus, route, code, message) -> stopSelfSafely(startId));
         return START_NOT_STICKY;
     }
 

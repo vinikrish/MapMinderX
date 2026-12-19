@@ -94,7 +94,7 @@ class $LocationReminderIndexTable extends LocationReminderIndex
     false,
     type: DriftSqlType.int,
     requiredDuringInsert: false,
-    defaultValue: const Constant(21600),
+    defaultValue: const Constant(1800),
   );
   static const VerificationMeta _lastTriggeredAtMeta = const VerificationMeta(
     'lastTriggeredAt',
@@ -157,6 +157,18 @@ class $LocationReminderIndexTable extends LocationReminderIndex
         type: DriftSqlType.dateTime,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _entryCreatedAtMeta = const VerificationMeta(
+    'entryCreatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> entryCreatedAt =
+      GeneratedColumn<DateTime>(
+        'entry_created_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   @override
   List<GeneratedColumn> get $columns => [
     reminderId,
@@ -172,6 +184,7 @@ class $LocationReminderIndexTable extends LocationReminderIndex
     updatedAt,
     presence,
     presenceChangedAt,
+    entryCreatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -287,6 +300,15 @@ class $LocationReminderIndexTable extends LocationReminderIndex
         ),
       );
     }
+    if (data.containsKey('entry_created_at')) {
+      context.handle(
+        _entryCreatedAtMeta,
+        entryCreatedAt.isAcceptableOrUnknown(
+          data['entry_created_at']!,
+          _entryCreatedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -351,6 +373,10 @@ class $LocationReminderIndexTable extends LocationReminderIndex
         DriftSqlType.dateTime,
         data['${effectivePrefix}presence_changed_at'],
       ),
+      entryCreatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}entry_created_at'],
+      ),
     );
   }
 
@@ -383,6 +409,10 @@ class LocationReminderIndexData extends DataClass
   /// user never really left (GPS jumps, especially indoors at night).
   final String? presence;
   final DateTime? presenceChangedAt;
+
+  /// When the place was created. Reminders that fire together are announced
+  /// oldest place first.
+  final DateTime? entryCreatedAt;
   const LocationReminderIndexData({
     required this.reminderId,
     required this.entryId,
@@ -397,6 +427,7 @@ class LocationReminderIndexData extends DataClass
     required this.updatedAt,
     this.presence,
     this.presenceChangedAt,
+    this.entryCreatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -419,6 +450,9 @@ class LocationReminderIndexData extends DataClass
     }
     if (!nullToAbsent || presenceChangedAt != null) {
       map['presence_changed_at'] = Variable<DateTime>(presenceChangedAt);
+    }
+    if (!nullToAbsent || entryCreatedAt != null) {
+      map['entry_created_at'] = Variable<DateTime>(entryCreatedAt);
     }
     return map;
   }
@@ -444,6 +478,9 @@ class LocationReminderIndexData extends DataClass
       presenceChangedAt: presenceChangedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(presenceChangedAt),
+      entryCreatedAt: entryCreatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(entryCreatedAt),
     );
   }
 
@@ -468,6 +505,7 @@ class LocationReminderIndexData extends DataClass
       presenceChangedAt: serializer.fromJson<DateTime?>(
         json['presenceChangedAt'],
       ),
+      entryCreatedAt: serializer.fromJson<DateTime?>(json['entryCreatedAt']),
     );
   }
   @override
@@ -487,6 +525,7 @@ class LocationReminderIndexData extends DataClass
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'presence': serializer.toJson<String?>(presence),
       'presenceChangedAt': serializer.toJson<DateTime?>(presenceChangedAt),
+      'entryCreatedAt': serializer.toJson<DateTime?>(entryCreatedAt),
     };
   }
 
@@ -504,6 +543,7 @@ class LocationReminderIndexData extends DataClass
     DateTime? updatedAt,
     Value<String?> presence = const Value.absent(),
     Value<DateTime?> presenceChangedAt = const Value.absent(),
+    Value<DateTime?> entryCreatedAt = const Value.absent(),
   }) => LocationReminderIndexData(
     reminderId: reminderId ?? this.reminderId,
     entryId: entryId ?? this.entryId,
@@ -522,6 +562,9 @@ class LocationReminderIndexData extends DataClass
     presenceChangedAt: presenceChangedAt.present
         ? presenceChangedAt.value
         : this.presenceChangedAt,
+    entryCreatedAt: entryCreatedAt.present
+        ? entryCreatedAt.value
+        : this.entryCreatedAt,
   );
   LocationReminderIndexData copyWithCompanion(
     LocationReminderIndexCompanion data,
@@ -550,6 +593,9 @@ class LocationReminderIndexData extends DataClass
       presenceChangedAt: data.presenceChangedAt.present
           ? data.presenceChangedAt.value
           : this.presenceChangedAt,
+      entryCreatedAt: data.entryCreatedAt.present
+          ? data.entryCreatedAt.value
+          : this.entryCreatedAt,
     );
   }
 
@@ -568,7 +614,8 @@ class LocationReminderIndexData extends DataClass
           ..write('enabled: $enabled, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('presence: $presence, ')
-          ..write('presenceChangedAt: $presenceChangedAt')
+          ..write('presenceChangedAt: $presenceChangedAt, ')
+          ..write('entryCreatedAt: $entryCreatedAt')
           ..write(')'))
         .toString();
   }
@@ -588,6 +635,7 @@ class LocationReminderIndexData extends DataClass
     updatedAt,
     presence,
     presenceChangedAt,
+    entryCreatedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -605,7 +653,8 @@ class LocationReminderIndexData extends DataClass
           other.enabled == this.enabled &&
           other.updatedAt == this.updatedAt &&
           other.presence == this.presence &&
-          other.presenceChangedAt == this.presenceChangedAt);
+          other.presenceChangedAt == this.presenceChangedAt &&
+          other.entryCreatedAt == this.entryCreatedAt);
 }
 
 class LocationReminderIndexCompanion
@@ -623,6 +672,7 @@ class LocationReminderIndexCompanion
   final Value<DateTime> updatedAt;
   final Value<String?> presence;
   final Value<DateTime?> presenceChangedAt;
+  final Value<DateTime?> entryCreatedAt;
   final Value<int> rowid;
   const LocationReminderIndexCompanion({
     this.reminderId = const Value.absent(),
@@ -638,6 +688,7 @@ class LocationReminderIndexCompanion
     this.updatedAt = const Value.absent(),
     this.presence = const Value.absent(),
     this.presenceChangedAt = const Value.absent(),
+    this.entryCreatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   LocationReminderIndexCompanion.insert({
@@ -654,6 +705,7 @@ class LocationReminderIndexCompanion
     required DateTime updatedAt,
     this.presence = const Value.absent(),
     this.presenceChangedAt = const Value.absent(),
+    this.entryCreatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : reminderId = Value(reminderId),
        entryId = Value(entryId),
@@ -675,6 +727,7 @@ class LocationReminderIndexCompanion
     Expression<DateTime>? updatedAt,
     Expression<String>? presence,
     Expression<DateTime>? presenceChangedAt,
+    Expression<DateTime>? entryCreatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -691,6 +744,7 @@ class LocationReminderIndexCompanion
       if (updatedAt != null) 'updated_at': updatedAt,
       if (presence != null) 'presence': presence,
       if (presenceChangedAt != null) 'presence_changed_at': presenceChangedAt,
+      if (entryCreatedAt != null) 'entry_created_at': entryCreatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -709,6 +763,7 @@ class LocationReminderIndexCompanion
     Value<DateTime>? updatedAt,
     Value<String?>? presence,
     Value<DateTime?>? presenceChangedAt,
+    Value<DateTime?>? entryCreatedAt,
     Value<int>? rowid,
   }) {
     return LocationReminderIndexCompanion(
@@ -725,6 +780,7 @@ class LocationReminderIndexCompanion
       updatedAt: updatedAt ?? this.updatedAt,
       presence: presence ?? this.presence,
       presenceChangedAt: presenceChangedAt ?? this.presenceChangedAt,
+      entryCreatedAt: entryCreatedAt ?? this.entryCreatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -771,6 +827,9 @@ class LocationReminderIndexCompanion
     if (presenceChangedAt.present) {
       map['presence_changed_at'] = Variable<DateTime>(presenceChangedAt.value);
     }
+    if (entryCreatedAt.present) {
+      map['entry_created_at'] = Variable<DateTime>(entryCreatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -793,6 +852,7 @@ class LocationReminderIndexCompanion
           ..write('updatedAt: $updatedAt, ')
           ..write('presence: $presence, ')
           ..write('presenceChangedAt: $presenceChangedAt, ')
+          ..write('entryCreatedAt: $entryCreatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1922,6 +1982,581 @@ class ReminderEventLogsCompanion extends UpdateCompanion<ReminderEventLog> {
   }
 }
 
+class $AnnouncementQueueTable extends AnnouncementQueue
+    with TableInfo<$AnnouncementQueueTable, AnnouncementQueueData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AnnouncementQueueTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _reminderIdMeta = const VerificationMeta(
+    'reminderId',
+  );
+  @override
+  late final GeneratedColumn<String> reminderId = GeneratedColumn<String>(
+    'reminder_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entryIdMeta = const VerificationMeta(
+    'entryId',
+  );
+  @override
+  late final GeneratedColumn<String> entryId = GeneratedColumn<String>(
+    'entry_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _titleMeta = const VerificationMeta('title');
+  @override
+  late final GeneratedColumn<String> title = GeneratedColumn<String>(
+    'title',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _soundMeta = const VerificationMeta('sound');
+  @override
+  late final GeneratedColumn<String> sound = GeneratedColumn<String>(
+    'sound',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _styleMeta = const VerificationMeta('style');
+  @override
+  late final GeneratedColumn<String> style = GeneratedColumn<String>(
+    'style',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _entryCreatedAtMeta = const VerificationMeta(
+    'entryCreatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> entryCreatedAt =
+      GeneratedColumn<DateTime>(
+        'entry_created_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _startAtMsMeta = const VerificationMeta(
+    'startAtMs',
+  );
+  @override
+  late final GeneratedColumn<int> startAtMs = GeneratedColumn<int>(
+    'start_at_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _durationMsMeta = const VerificationMeta(
+    'durationMs',
+  );
+  @override
+  late final GeneratedColumn<int> durationMs = GeneratedColumn<int>(
+    'duration_ms',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    reminderId,
+    entryId,
+    title,
+    body,
+    sound,
+    style,
+    entryCreatedAt,
+    startAtMs,
+    durationMs,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'announcement_queue';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AnnouncementQueueData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('reminder_id')) {
+      context.handle(
+        _reminderIdMeta,
+        reminderId.isAcceptableOrUnknown(data['reminder_id']!, _reminderIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_reminderIdMeta);
+    }
+    if (data.containsKey('entry_id')) {
+      context.handle(
+        _entryIdMeta,
+        entryId.isAcceptableOrUnknown(data['entry_id']!, _entryIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_entryIdMeta);
+    }
+    if (data.containsKey('title')) {
+      context.handle(
+        _titleMeta,
+        title.isAcceptableOrUnknown(data['title']!, _titleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_titleMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    if (data.containsKey('sound')) {
+      context.handle(
+        _soundMeta,
+        sound.isAcceptableOrUnknown(data['sound']!, _soundMeta),
+      );
+    }
+    if (data.containsKey('style')) {
+      context.handle(
+        _styleMeta,
+        style.isAcceptableOrUnknown(data['style']!, _styleMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_styleMeta);
+    }
+    if (data.containsKey('entry_created_at')) {
+      context.handle(
+        _entryCreatedAtMeta,
+        entryCreatedAt.isAcceptableOrUnknown(
+          data['entry_created_at']!,
+          _entryCreatedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('start_at_ms')) {
+      context.handle(
+        _startAtMsMeta,
+        startAtMs.isAcceptableOrUnknown(data['start_at_ms']!, _startAtMsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startAtMsMeta);
+    }
+    if (data.containsKey('duration_ms')) {
+      context.handle(
+        _durationMsMeta,
+        durationMs.isAcceptableOrUnknown(data['duration_ms']!, _durationMsMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_durationMsMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {reminderId};
+  @override
+  AnnouncementQueueData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AnnouncementQueueData(
+      reminderId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reminder_id'],
+      )!,
+      entryId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}entry_id'],
+      )!,
+      title: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}title'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      sound: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sound'],
+      ),
+      style: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}style'],
+      )!,
+      entryCreatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}entry_created_at'],
+      ),
+      startAtMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}start_at_ms'],
+      )!,
+      durationMs: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}duration_ms'],
+      )!,
+    );
+  }
+
+  @override
+  $AnnouncementQueueTable createAlias(String alias) {
+    return $AnnouncementQueueTable(attachedDatabase, alias);
+  }
+}
+
+class AnnouncementQueueData extends DataClass
+    implements Insertable<AnnouncementQueueData> {
+  final String reminderId;
+  final String entryId;
+  final String title;
+  final String body;
+  final String? sound;
+  final String style;
+  final DateTime? entryCreatedAt;
+
+  /// Milliseconds since epoch (Drift stores DateTime in whole seconds).
+  final int startAtMs;
+  final int durationMs;
+  const AnnouncementQueueData({
+    required this.reminderId,
+    required this.entryId,
+    required this.title,
+    required this.body,
+    this.sound,
+    required this.style,
+    this.entryCreatedAt,
+    required this.startAtMs,
+    required this.durationMs,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['reminder_id'] = Variable<String>(reminderId);
+    map['entry_id'] = Variable<String>(entryId);
+    map['title'] = Variable<String>(title);
+    map['body'] = Variable<String>(body);
+    if (!nullToAbsent || sound != null) {
+      map['sound'] = Variable<String>(sound);
+    }
+    map['style'] = Variable<String>(style);
+    if (!nullToAbsent || entryCreatedAt != null) {
+      map['entry_created_at'] = Variable<DateTime>(entryCreatedAt);
+    }
+    map['start_at_ms'] = Variable<int>(startAtMs);
+    map['duration_ms'] = Variable<int>(durationMs);
+    return map;
+  }
+
+  AnnouncementQueueCompanion toCompanion(bool nullToAbsent) {
+    return AnnouncementQueueCompanion(
+      reminderId: Value(reminderId),
+      entryId: Value(entryId),
+      title: Value(title),
+      body: Value(body),
+      sound: sound == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sound),
+      style: Value(style),
+      entryCreatedAt: entryCreatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(entryCreatedAt),
+      startAtMs: Value(startAtMs),
+      durationMs: Value(durationMs),
+    );
+  }
+
+  factory AnnouncementQueueData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AnnouncementQueueData(
+      reminderId: serializer.fromJson<String>(json['reminderId']),
+      entryId: serializer.fromJson<String>(json['entryId']),
+      title: serializer.fromJson<String>(json['title']),
+      body: serializer.fromJson<String>(json['body']),
+      sound: serializer.fromJson<String?>(json['sound']),
+      style: serializer.fromJson<String>(json['style']),
+      entryCreatedAt: serializer.fromJson<DateTime?>(json['entryCreatedAt']),
+      startAtMs: serializer.fromJson<int>(json['startAtMs']),
+      durationMs: serializer.fromJson<int>(json['durationMs']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'reminderId': serializer.toJson<String>(reminderId),
+      'entryId': serializer.toJson<String>(entryId),
+      'title': serializer.toJson<String>(title),
+      'body': serializer.toJson<String>(body),
+      'sound': serializer.toJson<String?>(sound),
+      'style': serializer.toJson<String>(style),
+      'entryCreatedAt': serializer.toJson<DateTime?>(entryCreatedAt),
+      'startAtMs': serializer.toJson<int>(startAtMs),
+      'durationMs': serializer.toJson<int>(durationMs),
+    };
+  }
+
+  AnnouncementQueueData copyWith({
+    String? reminderId,
+    String? entryId,
+    String? title,
+    String? body,
+    Value<String?> sound = const Value.absent(),
+    String? style,
+    Value<DateTime?> entryCreatedAt = const Value.absent(),
+    int? startAtMs,
+    int? durationMs,
+  }) => AnnouncementQueueData(
+    reminderId: reminderId ?? this.reminderId,
+    entryId: entryId ?? this.entryId,
+    title: title ?? this.title,
+    body: body ?? this.body,
+    sound: sound.present ? sound.value : this.sound,
+    style: style ?? this.style,
+    entryCreatedAt: entryCreatedAt.present
+        ? entryCreatedAt.value
+        : this.entryCreatedAt,
+    startAtMs: startAtMs ?? this.startAtMs,
+    durationMs: durationMs ?? this.durationMs,
+  );
+  AnnouncementQueueData copyWithCompanion(AnnouncementQueueCompanion data) {
+    return AnnouncementQueueData(
+      reminderId: data.reminderId.present
+          ? data.reminderId.value
+          : this.reminderId,
+      entryId: data.entryId.present ? data.entryId.value : this.entryId,
+      title: data.title.present ? data.title.value : this.title,
+      body: data.body.present ? data.body.value : this.body,
+      sound: data.sound.present ? data.sound.value : this.sound,
+      style: data.style.present ? data.style.value : this.style,
+      entryCreatedAt: data.entryCreatedAt.present
+          ? data.entryCreatedAt.value
+          : this.entryCreatedAt,
+      startAtMs: data.startAtMs.present ? data.startAtMs.value : this.startAtMs,
+      durationMs: data.durationMs.present
+          ? data.durationMs.value
+          : this.durationMs,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AnnouncementQueueData(')
+          ..write('reminderId: $reminderId, ')
+          ..write('entryId: $entryId, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('sound: $sound, ')
+          ..write('style: $style, ')
+          ..write('entryCreatedAt: $entryCreatedAt, ')
+          ..write('startAtMs: $startAtMs, ')
+          ..write('durationMs: $durationMs')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    reminderId,
+    entryId,
+    title,
+    body,
+    sound,
+    style,
+    entryCreatedAt,
+    startAtMs,
+    durationMs,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AnnouncementQueueData &&
+          other.reminderId == this.reminderId &&
+          other.entryId == this.entryId &&
+          other.title == this.title &&
+          other.body == this.body &&
+          other.sound == this.sound &&
+          other.style == this.style &&
+          other.entryCreatedAt == this.entryCreatedAt &&
+          other.startAtMs == this.startAtMs &&
+          other.durationMs == this.durationMs);
+}
+
+class AnnouncementQueueCompanion
+    extends UpdateCompanion<AnnouncementQueueData> {
+  final Value<String> reminderId;
+  final Value<String> entryId;
+  final Value<String> title;
+  final Value<String> body;
+  final Value<String?> sound;
+  final Value<String> style;
+  final Value<DateTime?> entryCreatedAt;
+  final Value<int> startAtMs;
+  final Value<int> durationMs;
+  final Value<int> rowid;
+  const AnnouncementQueueCompanion({
+    this.reminderId = const Value.absent(),
+    this.entryId = const Value.absent(),
+    this.title = const Value.absent(),
+    this.body = const Value.absent(),
+    this.sound = const Value.absent(),
+    this.style = const Value.absent(),
+    this.entryCreatedAt = const Value.absent(),
+    this.startAtMs = const Value.absent(),
+    this.durationMs = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AnnouncementQueueCompanion.insert({
+    required String reminderId,
+    required String entryId,
+    required String title,
+    required String body,
+    this.sound = const Value.absent(),
+    required String style,
+    this.entryCreatedAt = const Value.absent(),
+    required int startAtMs,
+    required int durationMs,
+    this.rowid = const Value.absent(),
+  }) : reminderId = Value(reminderId),
+       entryId = Value(entryId),
+       title = Value(title),
+       body = Value(body),
+       style = Value(style),
+       startAtMs = Value(startAtMs),
+       durationMs = Value(durationMs);
+  static Insertable<AnnouncementQueueData> custom({
+    Expression<String>? reminderId,
+    Expression<String>? entryId,
+    Expression<String>? title,
+    Expression<String>? body,
+    Expression<String>? sound,
+    Expression<String>? style,
+    Expression<DateTime>? entryCreatedAt,
+    Expression<int>? startAtMs,
+    Expression<int>? durationMs,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (reminderId != null) 'reminder_id': reminderId,
+      if (entryId != null) 'entry_id': entryId,
+      if (title != null) 'title': title,
+      if (body != null) 'body': body,
+      if (sound != null) 'sound': sound,
+      if (style != null) 'style': style,
+      if (entryCreatedAt != null) 'entry_created_at': entryCreatedAt,
+      if (startAtMs != null) 'start_at_ms': startAtMs,
+      if (durationMs != null) 'duration_ms': durationMs,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AnnouncementQueueCompanion copyWith({
+    Value<String>? reminderId,
+    Value<String>? entryId,
+    Value<String>? title,
+    Value<String>? body,
+    Value<String?>? sound,
+    Value<String>? style,
+    Value<DateTime?>? entryCreatedAt,
+    Value<int>? startAtMs,
+    Value<int>? durationMs,
+    Value<int>? rowid,
+  }) {
+    return AnnouncementQueueCompanion(
+      reminderId: reminderId ?? this.reminderId,
+      entryId: entryId ?? this.entryId,
+      title: title ?? this.title,
+      body: body ?? this.body,
+      sound: sound ?? this.sound,
+      style: style ?? this.style,
+      entryCreatedAt: entryCreatedAt ?? this.entryCreatedAt,
+      startAtMs: startAtMs ?? this.startAtMs,
+      durationMs: durationMs ?? this.durationMs,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (reminderId.present) {
+      map['reminder_id'] = Variable<String>(reminderId.value);
+    }
+    if (entryId.present) {
+      map['entry_id'] = Variable<String>(entryId.value);
+    }
+    if (title.present) {
+      map['title'] = Variable<String>(title.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (sound.present) {
+      map['sound'] = Variable<String>(sound.value);
+    }
+    if (style.present) {
+      map['style'] = Variable<String>(style.value);
+    }
+    if (entryCreatedAt.present) {
+      map['entry_created_at'] = Variable<DateTime>(entryCreatedAt.value);
+    }
+    if (startAtMs.present) {
+      map['start_at_ms'] = Variable<int>(startAtMs.value);
+    }
+    if (durationMs.present) {
+      map['duration_ms'] = Variable<int>(durationMs.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AnnouncementQueueCompanion(')
+          ..write('reminderId: $reminderId, ')
+          ..write('entryId: $entryId, ')
+          ..write('title: $title, ')
+          ..write('body: $body, ')
+          ..write('sound: $sound, ')
+          ..write('style: $style, ')
+          ..write('entryCreatedAt: $entryCreatedAt, ')
+          ..write('startAtMs: $startAtMs, ')
+          ..write('durationMs: $durationMs, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -1935,6 +2570,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   );
   late final $ReminderEventLogsTable reminderEventLogs =
       $ReminderEventLogsTable(this);
+  late final $AnnouncementQueueTable announcementQueue =
+      $AnnouncementQueueTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -1944,6 +2581,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     activeGeofences,
     pendingEntrySync,
     reminderEventLogs,
+    announcementQueue,
   ];
 }
 
@@ -1962,6 +2600,7 @@ typedef $$LocationReminderIndexTableCreateCompanionBuilder =
       required DateTime updatedAt,
       Value<String?> presence,
       Value<DateTime?> presenceChangedAt,
+      Value<DateTime?> entryCreatedAt,
       Value<int> rowid,
     });
 typedef $$LocationReminderIndexTableUpdateCompanionBuilder =
@@ -1979,6 +2618,7 @@ typedef $$LocationReminderIndexTableUpdateCompanionBuilder =
       Value<DateTime> updatedAt,
       Value<String?> presence,
       Value<DateTime?> presenceChangedAt,
+      Value<DateTime?> entryCreatedAt,
       Value<int> rowid,
     });
 
@@ -2053,6 +2693,11 @@ class $$LocationReminderIndexTableFilterComposer
 
   ColumnFilters<DateTime> get presenceChangedAt => $composableBuilder(
     column: $table.presenceChangedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get entryCreatedAt => $composableBuilder(
+    column: $table.entryCreatedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -2130,6 +2775,11 @@ class $$LocationReminderIndexTableOrderingComposer
     column: $table.presenceChangedAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<DateTime> get entryCreatedAt => $composableBuilder(
+    column: $table.entryCreatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$LocationReminderIndexTableAnnotationComposer
@@ -2187,6 +2837,11 @@ class $$LocationReminderIndexTableAnnotationComposer
 
   GeneratedColumn<DateTime> get presenceChangedAt => $composableBuilder(
     column: $table.presenceChangedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get entryCreatedAt => $composableBuilder(
+    column: $table.entryCreatedAt,
     builder: (column) => column,
   );
 }
@@ -2250,6 +2905,7 @@ class $$LocationReminderIndexTableTableManager
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<String?> presence = const Value.absent(),
                 Value<DateTime?> presenceChangedAt = const Value.absent(),
+                Value<DateTime?> entryCreatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocationReminderIndexCompanion(
                 reminderId: reminderId,
@@ -2265,6 +2921,7 @@ class $$LocationReminderIndexTableTableManager
                 updatedAt: updatedAt,
                 presence: presence,
                 presenceChangedAt: presenceChangedAt,
+                entryCreatedAt: entryCreatedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2282,6 +2939,7 @@ class $$LocationReminderIndexTableTableManager
                 required DateTime updatedAt,
                 Value<String?> presence = const Value.absent(),
                 Value<DateTime?> presenceChangedAt = const Value.absent(),
+                Value<DateTime?> entryCreatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocationReminderIndexCompanion.insert(
                 reminderId: reminderId,
@@ -2297,6 +2955,7 @@ class $$LocationReminderIndexTableTableManager
                 updatedAt: updatedAt,
                 presence: presence,
                 presenceChangedAt: presenceChangedAt,
+                entryCreatedAt: entryCreatedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -2965,6 +3624,301 @@ typedef $$ReminderEventLogsTableProcessedTableManager =
       ReminderEventLog,
       PrefetchHooks Function()
     >;
+typedef $$AnnouncementQueueTableCreateCompanionBuilder =
+    AnnouncementQueueCompanion Function({
+      required String reminderId,
+      required String entryId,
+      required String title,
+      required String body,
+      Value<String?> sound,
+      required String style,
+      Value<DateTime?> entryCreatedAt,
+      required int startAtMs,
+      required int durationMs,
+      Value<int> rowid,
+    });
+typedef $$AnnouncementQueueTableUpdateCompanionBuilder =
+    AnnouncementQueueCompanion Function({
+      Value<String> reminderId,
+      Value<String> entryId,
+      Value<String> title,
+      Value<String> body,
+      Value<String?> sound,
+      Value<String> style,
+      Value<DateTime?> entryCreatedAt,
+      Value<int> startAtMs,
+      Value<int> durationMs,
+      Value<int> rowid,
+    });
+
+class $$AnnouncementQueueTableFilterComposer
+    extends Composer<_$AppDatabase, $AnnouncementQueueTable> {
+  $$AnnouncementQueueTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get reminderId => $composableBuilder(
+    column: $table.reminderId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get entryId => $composableBuilder(
+    column: $table.entryId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sound => $composableBuilder(
+    column: $table.sound,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get style => $composableBuilder(
+    column: $table.style,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get entryCreatedAt => $composableBuilder(
+    column: $table.entryCreatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get startAtMs => $composableBuilder(
+    column: $table.startAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get durationMs => $composableBuilder(
+    column: $table.durationMs,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AnnouncementQueueTableOrderingComposer
+    extends Composer<_$AppDatabase, $AnnouncementQueueTable> {
+  $$AnnouncementQueueTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get reminderId => $composableBuilder(
+    column: $table.reminderId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get entryId => $composableBuilder(
+    column: $table.entryId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get title => $composableBuilder(
+    column: $table.title,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sound => $composableBuilder(
+    column: $table.sound,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get style => $composableBuilder(
+    column: $table.style,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get entryCreatedAt => $composableBuilder(
+    column: $table.entryCreatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get startAtMs => $composableBuilder(
+    column: $table.startAtMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get durationMs => $composableBuilder(
+    column: $table.durationMs,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AnnouncementQueueTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AnnouncementQueueTable> {
+  $$AnnouncementQueueTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get reminderId => $composableBuilder(
+    column: $table.reminderId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get entryId =>
+      $composableBuilder(column: $table.entryId, builder: (column) => column);
+
+  GeneratedColumn<String> get title =>
+      $composableBuilder(column: $table.title, builder: (column) => column);
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<String> get sound =>
+      $composableBuilder(column: $table.sound, builder: (column) => column);
+
+  GeneratedColumn<String> get style =>
+      $composableBuilder(column: $table.style, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get entryCreatedAt => $composableBuilder(
+    column: $table.entryCreatedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get startAtMs =>
+      $composableBuilder(column: $table.startAtMs, builder: (column) => column);
+
+  GeneratedColumn<int> get durationMs => $composableBuilder(
+    column: $table.durationMs,
+    builder: (column) => column,
+  );
+}
+
+class $$AnnouncementQueueTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AnnouncementQueueTable,
+          AnnouncementQueueData,
+          $$AnnouncementQueueTableFilterComposer,
+          $$AnnouncementQueueTableOrderingComposer,
+          $$AnnouncementQueueTableAnnotationComposer,
+          $$AnnouncementQueueTableCreateCompanionBuilder,
+          $$AnnouncementQueueTableUpdateCompanionBuilder,
+          (
+            AnnouncementQueueData,
+            BaseReferences<
+              _$AppDatabase,
+              $AnnouncementQueueTable,
+              AnnouncementQueueData
+            >,
+          ),
+          AnnouncementQueueData,
+          PrefetchHooks Function()
+        > {
+  $$AnnouncementQueueTableTableManager(
+    _$AppDatabase db,
+    $AnnouncementQueueTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AnnouncementQueueTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AnnouncementQueueTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AnnouncementQueueTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> reminderId = const Value.absent(),
+                Value<String> entryId = const Value.absent(),
+                Value<String> title = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<String?> sound = const Value.absent(),
+                Value<String> style = const Value.absent(),
+                Value<DateTime?> entryCreatedAt = const Value.absent(),
+                Value<int> startAtMs = const Value.absent(),
+                Value<int> durationMs = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AnnouncementQueueCompanion(
+                reminderId: reminderId,
+                entryId: entryId,
+                title: title,
+                body: body,
+                sound: sound,
+                style: style,
+                entryCreatedAt: entryCreatedAt,
+                startAtMs: startAtMs,
+                durationMs: durationMs,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String reminderId,
+                required String entryId,
+                required String title,
+                required String body,
+                Value<String?> sound = const Value.absent(),
+                required String style,
+                Value<DateTime?> entryCreatedAt = const Value.absent(),
+                required int startAtMs,
+                required int durationMs,
+                Value<int> rowid = const Value.absent(),
+              }) => AnnouncementQueueCompanion.insert(
+                reminderId: reminderId,
+                entryId: entryId,
+                title: title,
+                body: body,
+                sound: sound,
+                style: style,
+                entryCreatedAt: entryCreatedAt,
+                startAtMs: startAtMs,
+                durationMs: durationMs,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AnnouncementQueueTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AnnouncementQueueTable,
+      AnnouncementQueueData,
+      $$AnnouncementQueueTableFilterComposer,
+      $$AnnouncementQueueTableOrderingComposer,
+      $$AnnouncementQueueTableAnnotationComposer,
+      $$AnnouncementQueueTableCreateCompanionBuilder,
+      $$AnnouncementQueueTableUpdateCompanionBuilder,
+      (
+        AnnouncementQueueData,
+        BaseReferences<
+          _$AppDatabase,
+          $AnnouncementQueueTable,
+          AnnouncementQueueData
+        >,
+      ),
+      AnnouncementQueueData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -2977,4 +3931,6 @@ class $AppDatabaseManager {
       $$PendingEntrySyncTableTableManager(_db, _db.pendingEntrySync);
   $$ReminderEventLogsTableTableManager get reminderEventLogs =>
       $$ReminderEventLogsTableTableManager(_db, _db.reminderEventLogs);
+  $$AnnouncementQueueTableTableManager get announcementQueue =>
+      $$AnnouncementQueueTableTableManager(_db, _db.announcementQueue);
 }

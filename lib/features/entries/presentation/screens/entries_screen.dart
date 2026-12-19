@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/widgets/app_logo_title.dart';
 import '../../../reminders/domain/reminder.dart';
 import '../../../reminders/presentation/providers/reminder_providers.dart';
+import '../../../tags/presentation/providers/tag_providers.dart';
+import '../../../tags/presentation/widgets/tag_widgets.dart';
 import '../../domain/models/entry.dart';
 import '../providers/entry_providers.dart';
 
@@ -170,6 +172,7 @@ class _EntryListTile extends ConsumerWidget {
       remindersProvider.select((a) => _reminderFlags(a.valueOrNull, entry.id)),
     );
     final scheme = Theme.of(context).colorScheme;
+    final tagSettings = ref.watch(tagSettingsProvider);
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: Theme.of(context).colorScheme.primaryContainer,
@@ -177,11 +180,23 @@ class _EntryListTile extends ConsumerWidget {
         child: Text(firstLetter),
       ),
       title: Text(entry.title),
-      subtitle: Text(
-        _subtitle(),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      subtitle: entry.tags.isEmpty
+          ? Text(
+              _subtitle(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            )
+          : Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final tag in entry.tags)
+                    TagPill(label: tag, color: tagSettings.colorFor(tag)),
+                ],
+              ),
+            ),
       trailing: (flags.location || flags.time)
           ? Row(
               mainAxisSize: MainAxisSize.min,

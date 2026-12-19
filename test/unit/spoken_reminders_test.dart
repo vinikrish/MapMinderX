@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mapminder/core/notifications/spoken_reminders.dart';
+import 'package:spoken_alert/spoken_alert.dart';
 
 class _FakePort implements SpeechPort {
   _FakePort({this.car = false, this.fail = false, this.focus = true});
@@ -7,13 +8,15 @@ class _FakePort implements SpeechPort {
   final bool focus;
   final bool fail;
   final spoken = <String>[];
+  final asCalls = <bool>[];
   @override
   Future<bool> isCarOrBluetoothAudioConnected() async => car;
   @override
-  Future<bool> speak(String text) async {
+  Future<SpeakResult> speak(String text, {bool asCall = false}) async {
     if (fail) throw Exception('tts down');
     spoken.add(text);
-    return focus;
+    asCalls.add(asCall);
+    return SpeakResult(focusGranted: focus, route: 'android_auto');
   }
 }
 
@@ -117,5 +120,38 @@ void main() {
       expect(o, SpeakOutcome.failed);
       expect(err, contains('tts down'));
     });
+  });
+
+  test('phone-call option reaches the speech engine; default off', () async {
+    final port = _FakePort(car: true);
+    final speaker = ReminderSpeaker(port: port);
+    await speaker.speakReminder(
+        title: 'x', body: '', mode: SpeakMode.always, content: SpokenContent.notificationText);
+    await speaker.speakReminder(
+        title: 'x',
+        body: '',
+        mode: SpeakMode.always,
+        content: SpokenContent.notificationText,
+        asCall: true);
+    expect(port.asCalls, [false, true]);
+  });
+
+  test('the route is reported for the activity log', () async {
+    String? route;
+    await ReminderSpeaker(port: _FakePort(car: true)).speakReminder(
+      title: 'x',
+      body: '',
+      mode: SpeakMode.always,
+      content: SpokenContent.notificationText,
+      onRoute: (r) => route = r,
+    );
+    expect(route, 'android_auto');
+    expect(describeSpeechRoute('android_auto'), 'Android Auto');
+    expect(describeSpeechRoute('bluetooth_call'), contains('phone call'));
+    expect(describeSpeechRoute('bluetooth_call+aa'),
+        'car Bluetooth (as a phone call), Android Auto connected');
+    expect(describeSpeechRoute('speaker+aa'),
+        'the phone speaker, Android Auto connected');
+    expect(kDefaultSpeakAsCall, isTrue);
   });
 }

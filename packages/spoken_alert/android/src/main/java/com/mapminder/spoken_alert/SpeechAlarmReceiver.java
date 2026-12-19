@@ -25,12 +25,12 @@ public class SpeechAlarmReceiver extends BroadcastReceiver {
         // Android 17 only allows background audio (focus) for apps running a
         // foreground service; an exact alarm may start one from the background.
         try {
-            SpeakService.start(context, text);
+            SpeakService.start(context, text, item.optBoolean("asCall"));
         } catch (RuntimeException e) {
             Log.w(TAG, "Could not start the speaking service; speaking directly", e);
             final PendingResult pending = goAsync();
-            Speaker.speak(context.getApplicationContext(), text,
-                    (focus, code, message) -> pending.finish());
+            Speaker.speak(context.getApplicationContext(), text, item.optBoolean("asCall"),
+                    (focus, route, code, message) -> pending.finish());
         }
     }
 }

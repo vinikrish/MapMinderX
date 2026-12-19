@@ -19,6 +19,7 @@ List<ScheduledSpeech> buildScheduledSpeech({
   required SpeakMode mode,
   required SpokenContent content,
   required DateTime now,
+  bool asCall = false,
 }) {
   if (mode == SpeakMode.off) return const [];
   final upcoming = planned.where((p) => p.when.isAfter(now)).toList()
@@ -31,6 +32,7 @@ List<ScheduledSpeech> buildScheduledSpeech({
       text: spokenTimeReminderText(title: p.title, body: p.body, content: content),
       carAudioOnly: mode == SpeakMode.carAudioOnly,
       repeat: p.nativeRepeat?.name,
+      asCall: asCall,
     ));
   }
   return result;
@@ -51,13 +53,18 @@ Future<Map<String, String>> applyTimeReminderSpeech({
   required SpokenContent content,
   required DateTime now,
   List<String> iosLocationTexts = const [],
+  bool asCall = false,
   SpokenAlert plugin = const SpokenAlert(),
 }) async {
   final on = enabled && mode != SpeakMode.off;
   if (defaultTargetPlatform == TargetPlatform.android) {
     await plugin.scheduleSpeech(on
         ? buildScheduledSpeech(
-            planned: planned, mode: mode, content: content, now: now)
+            planned: planned,
+            mode: mode,
+            content: content,
+            now: now,
+            asCall: asCall)
         : const []);
     return const {};
   }
@@ -107,6 +114,7 @@ Future<String?> scheduleTestTimeReminderSpeech({
   required bool enabled,
   required SpeakMode mode,
   required SpokenContent content,
+  bool asCall = false,
   SpokenAlert plugin = const SpokenAlert(),
 }) async {
   if (!enabled || mode == SpeakMode.off) return null;
@@ -119,6 +127,7 @@ Future<String?> scheduleTestTimeReminderSpeech({
       at: DateTime.now().add(delay + kSpeechDelayAfterNotification),
       text: text,
       carAudioOnly: mode == SpeakMode.carAudioOnly,
+      asCall: asCall,
     ));
     return null;
   }

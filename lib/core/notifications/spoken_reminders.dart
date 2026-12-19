@@ -55,6 +55,42 @@ const String kSpeakModePrefsKey = 'settings.speakMode';
 const String kSpokenContentPrefsKey = 'settings.spokenContent';
 const String kSpeakTimeRemindersPrefsKey = 'settings.speakTimeReminders';
 
+/// Android: play speech as a Bluetooth phone call in cars without Android
+/// Auto (like Google Maps' "Play voice as phone call").
+const String kSpeakAsCallPrefsKey = 'settings.speakAsCall';
+
+/// Default for [kSpeakAsCallPrefsKey]: Android Auto first, otherwise the car's
+/// Bluetooth as a phone call, otherwise Bluetooth audio / the speaker.
+const bool kDefaultSpeakAsCall = true;
+
+/// Suffix added to a route when Android Auto was connected (diagnostics).
+const String kRouteAndroidAutoSuffix = '+aa';
+
+/// Readable name of a speech route, for the activity log.
+String describeSpeechRoute(String route) {
+  if (route.endsWith(kRouteAndroidAutoSuffix)) {
+    final base = route.substring(
+        0, route.length - kRouteAndroidAutoSuffix.length);
+    return '${describeSpeechRoute(base)}, Android Auto connected';
+  }
+  switch (route) {
+    case 'android_auto':
+      return 'Android Auto';
+    case 'bluetooth_call':
+      return 'car Bluetooth (as a phone call)';
+    case 'bluetooth':
+      return 'Bluetooth audio';
+    case 'carplay':
+      return 'CarPlay';
+    case 'headphones':
+      return 'headphones';
+    case 'speaker':
+      return 'the phone speaker';
+    default:
+      return 'unknown output';
+  }
+}
+
 /// The sentence to speak for a date/time reminder.
 String spokenTimeReminderText({
   required String title,
@@ -107,8 +143,8 @@ enum SpeakOutcome {
 abstract class SpeechPort {
   Future<bool> isCarOrBluetoothAudioConnected();
 
-  /// Speaks; returns whether audio focus was granted.
-  Future<bool> speak(String text);
+  /// Speaks; reports whether audio focus was granted and where it played.
+  Future<SpeakResult> speak(String text, {bool asCall = false});
 }
 
 class NativeSpeechPort implements SpeechPort {
@@ -118,7 +154,8 @@ class NativeSpeechPort implements SpeechPort {
   Future<bool> isCarOrBluetoothAudioConnected() =>
       _plugin.isCarOrBluetoothAudioConnected();
   @override
-  Future<bool> speak(String text) => _plugin.speak(text);
+  Future<SpeakResult> speak(String text, {bool asCall = false}) =>
+      _plugin.speakWithRoute(text, asCall: asCall);
 }
 
 /// Decides whether to speak and speaks.
@@ -141,7 +178,9 @@ class ReminderSpeaker {
     required String body,
     required SpeakMode mode,
     required SpokenContent content,
+    bool asCall = false,
     void Function(String error)? onError,
+    void Function(String route)? onRoute,
   }) async {
     if (mode == SpeakMode.off) return SpeakOutcome.off;
     try {
@@ -149,9 +188,15 @@ class ReminderSpeaker {
           !await _port.isCarOrBluetoothAudioConnected()) {
         return SpeakOutcome.noCarAudio;
       }
-      final focus = await _port.speak(
-          spokenReminderText(title: title, body: body, content: content));
-      return focus ? SpeakOutcome.spoken : SpeakOutcome.spokenWithoutFocus;
+      final r = await _port.speak(
+          spokenReminderText(title: title, body: body, content: content),
+          asCall: asCall);
+      onRoute?.call(r.androidAuto && r.route != 'android_auto'
+          ? '${r.route}$kRouteAndroidAutoSuffix'
+          : r.route);
+      return r.focusGranted
+          ? SpeakOutcome.spoken
+          : SpeakOutcome.spokenWithoutFocus;
     } catch (e) {
       onError?.call('$e');
       return SpeakOutcome.failed;
@@ -160,10 +205,11 @@ class ReminderSpeaker {
 }
 
 /// Reads the speech settings (for the background isolate).
-({SpeakMode mode, SpokenContent content}) readSpeechSettings(
+({SpeakMode mode, SpokenContent content, bool asCall}) readSpeechSettings(
     SharedPreferences prefs) {
   return (
     mode: SpeakMode.fromName(prefs.getString(kSpeakModePrefsKey)),
     content: SpokenContent.fromName(prefs.getString(kSpokenContentPrefsKey)),
+    asCall: prefs.getBool(kSpeakAsCallPrefsKey) ?? kDefaultSpeakAsCall,
   );
 }

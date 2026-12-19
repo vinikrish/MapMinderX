@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
 import '../../../../core/widgets/app_logo_title.dart';
+import '../../../tags/domain/tag_settings.dart';
+import '../../../tags/presentation/providers/tag_providers.dart';
+import '../../../tags/presentation/widgets/tag_widgets.dart';
 
 import '../../../auth/presentation/providers/auth_providers.dart';
 import '../../../reminders/domain/reminder.dart';
@@ -87,6 +92,23 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
     _notesController.dispose();
     _draft.dispose();
     super.dispose();
+  }
+
+  Future<String?> _addCustomTag(String raw, Color color) async {
+    final settings = ref.read(tagSettingsProvider);
+    final error = validateCustomTag(raw, settings);
+    if (error != null) return error;
+    final user = ref.read(currentUserProvider);
+    if (user == null) return 'Sign in to add tags';
+    final name = normalizeTagName(raw);
+    // Saved to the account. Works offline too (Firestore syncs it later), so
+    // the result is not awaited.
+    unawaited(ref
+        .read(tagSettingsRepositoryProvider)
+        .addCustomTag(user.uid, name, color.toARGB32())
+        .catchError((Object _) {}));
+    setState(() => _selectedTags.add(name));
+    return null;
   }
 
   void _toggleTag(String tag) {
@@ -331,18 +353,31 @@ class _EntryFormScreenState extends ConsumerState<EntryFormScreen> {
             // ── Tags ───────────────────────────────────────────────────────
             const _SectionHeader(label: 'Tags'),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: kDefaultTags.map((tag) {
-                final selected = _selectedTags.contains(tag);
-                return FilterChip(
-                  label: Text(tag),
-                  selected: selected,
-                  onSelected: (_) => _toggleTag(tag),
-                );
-              }).toList(),
-            ),
+            Builder(builder: (context) {
+              final tagSettings = ref.watch(tagSettingsProvider);
+              // Also show tags on this place that are no longer in the list
+              // (a deleted custom tag), so they can be unselected.
+              final tags = [
+                ...tagSettings.allTags,
+                ..._selectedTags
+                    .where((t) => !tagSettings.allTags.contains(t)),
+              ];
+              return Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final tag in tags)
+                    TagFilterChip(
+                      label: tag,
+                      color: tagSettings.colorFor(tag),
+                      selected: _selectedTags.contains(tag),
+                      onSelected: (_) => _toggleTag(tag),
+                    ),
+                ],
+              );
+            }),
+            const SizedBox(height: 12),
+            AddCustomTagField(onAdd: _addCustomTag),
             const SizedBox(height: 24),
 
             // ── Reminders ──────────────────────────────────────────────────

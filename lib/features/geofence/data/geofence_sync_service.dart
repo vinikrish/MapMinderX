@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/database/app_database.dart';
 import '../domain/active_geofence_selector.dart';
+import '../domain/precise_places.dart';
 import '../domain/presence.dart';
 import 'native_geofence_service.dart';
 
@@ -53,6 +54,7 @@ class GeofenceSyncService {
     required NativeGeofenceService native,
     required this.platformLimit,
     required this.trackerSupported,
+    this.preciseSmallPlaces = false,
   })  : _db = database,
         _native = native;
 
@@ -66,6 +68,10 @@ class GeofenceSyncService {
   /// plugin cannot re-register geofences from a background callback, so the
   /// set is only refreshed while the app is open.
   final bool trackerSupported;
+
+  /// iOS: register small places with a bigger warning area; precise GPS
+  /// then detects the real distance (see precise_places.dart).
+  final bool preciseSmallPlaces;
 
   Future<GeofenceSyncResult> reconcile({
     double? userLatitude,
@@ -111,7 +117,9 @@ class GeofenceSyncService {
           id: p.id,
           latitude: p.latitude,
           longitude: p.longitude,
-          radiusMeters: p.radiusMeters,
+          radiusMeters: preciseSmallPlaces && needsPreciseTracking(p.radiusMeters)
+              ? preciseOuterRadius(p.radiusMeters)
+              : p.radiusMeters,
           triggerOnExit: true,
         ),
       if (selection.tracker != null)

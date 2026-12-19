@@ -23,7 +23,7 @@ class LocationReminderIndex extends Table {
 
   /// Minimum seconds between two notifications of this reminder.
   IntColumn get cooldownSeconds =>
-      integer().withDefault(const Constant(21600))();
+      integer().withDefault(const Constant(1800))();
 
   /// Last time this reminder produced a notification (cooldown reference).
   DateTimeColumn get lastTriggeredAt => dateTime().nullable()();
@@ -36,6 +36,10 @@ class LocationReminderIndex extends Table {
   /// user never really left (GPS jumps, especially indoors at night).
   TextColumn get presence => text().nullable()();
   DateTimeColumn get presenceChangedAt => dateTime().nullable()();
+
+  /// When the place was created. Reminders that fire together are announced
+  /// oldest place first.
+  DateTimeColumn get entryCreatedAt => dateTime().nullable()();
 
   @override
   Set<Column> get primaryKey => {reminderId};
@@ -65,6 +69,24 @@ class PendingEntrySync extends Table {
   Set<Column> get primaryKey => {entryId, mutationType};
 }
 
+/// iOS: place reminders waiting for their turn to be announced, so that
+/// reminders firing together play one after another instead of at once.
+class AnnouncementQueue extends Table {
+  TextColumn get reminderId => text()();
+  TextColumn get entryId => text()();
+  TextColumn get title => text()();
+  TextColumn get body => text()();
+  TextColumn get sound => text().nullable()();
+  TextColumn get style => text()();
+  DateTimeColumn get entryCreatedAt => dateTime().nullable()();
+  /// Milliseconds since epoch (Drift stores DateTime in whole seconds).
+  IntColumn get startAtMs => integer()();
+  IntColumn get durationMs => integer()();
+
+  @override
+  Set<Column> get primaryKey => {reminderId};
+}
+
 /// Diagnostic log of reminder activity (shown in Settings).
 class ReminderEventLogs extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -82,13 +104,14 @@ class ReminderEventLogs extends Table {
     ActiveGeofences,
     PendingEntrySync,
     ReminderEventLogs,
+    AnnouncementQueue,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? e]) : super(e ?? _openConnection());
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -96,12 +119,17 @@ class AppDatabase extends _$AppDatabase {
         // Every table here is a rebuildable local cache, so upgrading simply
         // recreates the schema. (Reminders themselves live in Firestore.)
         onUpgrade: (m, from, to) async {
-          if (from == 2 && to == 3) {
-            // Keep cooldowns and the activity log; just add the columns.
+          if (from >= 2 && from <= 3) {
+            // Keep cooldowns and the activity log; just add what is new.
+            if (from < 3) {
+              await m.addColumn(
+                  locationReminderIndex, locationReminderIndex.presence);
+              await m.addColumn(locationReminderIndex,
+                  locationReminderIndex.presenceChangedAt);
+            }
             await m.addColumn(
-                locationReminderIndex, locationReminderIndex.presence);
-            await m.addColumn(locationReminderIndex,
-                locationReminderIndex.presenceChangedAt);
+                locationReminderIndex, locationReminderIndex.entryCreatedAt);
+            await m.createTable(announcementQueue);
             return;
           }
           for (final table in allTables.toList().reversed) {
@@ -160,12 +188,32 @@ class AppDatabase extends _$AppDatabase {
     ));
   }
 
+  // ── announcement queue (iOS) ───────────────────────────────────────────────
+
+  Future<List<AnnouncementQueueData>> announcements() =>
+      select(announcementQueue).get();
+
+  Future<void> putAnnouncement(AnnouncementQueueCompanion row) =>
+      into(announcementQueue).insertOnConflictUpdate(row);
+
+  Future<void> deleteAnnouncementsEndedBefore(DateTime t) async {
+    final rows = await announcements();
+    for (final r in rows) {
+      if (r.startAtMs + r.durationMs < t.millisecondsSinceEpoch) {
+        await (delete(announcementQueue)
+              ..where((x) => x.reminderId.equals(r.reminderId)))
+            .go();
+      }
+    }
+  }
+
   // ── event log ──────────────────────────────────────────────────────────────
 
-  Future<void> logEvent(String kind, String message, {String? reminderId}) async {
+  Future<void> logEvent(String kind, String message,
+      {String? reminderId, DateTime? occurredAt}) async {
     await into(reminderEventLogs).insert(
       ReminderEventLogsCompanion.insert(
-        occurredAt: DateTime.now(),
+        occurredAt: occurredAt ?? DateTime.now(),
         kind: kind,
         message: message,
         reminderId: Value(reminderId),
@@ -174,7 +222,7 @@ class AppDatabase extends _$AppDatabase {
     // Keep the log small.
     await customStatement(
       'DELETE FROM reminder_event_logs WHERE id NOT IN '
-      '(SELECT id FROM reminder_event_logs ORDER BY id DESC LIMIT 300)',
+      '(SELECT id FROM reminder_event_logs ORDER BY id DESC LIMIT 500)',
     );
   }
 
@@ -186,6 +234,21 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Future<void> clearEvents() => delete(reminderEventLogs).go();
+
+  /// When an event of [kind] for [reminderId] was last logged, or null.
+  Future<DateTime?> lastEventAt(String kind, String reminderId) async {
+    final row = await (select(reminderEventLogs)
+          ..where((t) => t.kind.equals(kind) & t.reminderId.equals(reminderId))
+          ..orderBy([(t) => OrderingTerm.desc(t.id)])
+          ..limit(1))
+        .getSingleOrNull();
+    return row?.occurredAt;
+  }
+
+  /// Every stored entry (at most 500), for exporting.
+  Future<List<ReminderEventLog>> allEvents() =>
+      (select(reminderEventLogs)..orderBy([(t) => OrderingTerm.asc(t.id)]))
+          .get();
 }
 
 LazyDatabase _openConnection() {

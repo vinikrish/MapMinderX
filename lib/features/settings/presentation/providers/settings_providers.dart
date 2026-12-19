@@ -31,6 +31,7 @@ class SettingsController extends Notifier<AppSettings> {
       spokenContent:
           SpokenContent.fromName(prefs.getString(kSpokenContentPrefsKey)),
       speakTimeReminders: prefs.getBool(kSpeakTimeRemindersPrefsKey) ?? true,
+      speakAsCall: prefs.getBool(kSpeakAsCallPrefsKey) ?? kDefaultSpeakAsCall,
     );
   }
 
@@ -88,6 +89,13 @@ class SettingsController extends Notifier<AppSettings> {
     await ref
         .read(sharedPreferencesProvider)
         .setBool(kSpeakTimeRemindersPrefsKey, value);
+  }
+
+  Future<void> setSpeakAsCall(bool value) async {
+    state = state.copyWith(speakAsCall: value);
+    await ref
+        .read(sharedPreferencesProvider)
+        .setBool(kSpeakAsCallPrefsKey, value);
   }
 
   Future<void> setCooldownMinutes(int minutes) async {
